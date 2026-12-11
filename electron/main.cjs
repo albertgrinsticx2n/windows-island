@@ -3,10 +3,12 @@ const {
   BrowserWindow,
   Menu,
   Tray,
+  desktopCapturer,
   globalShortcut,
   ipcMain,
   nativeImage,
   screen,
+  session,
   shell,
 } = require('electron');
 const fs = require('fs');
@@ -558,6 +560,33 @@ ipcMain.handle('island:get-wallpaper-backdrop', () => {
   return wp ? { ...wp, winX: b.x, winY: b.y, winWidth: b.width, winHeight: b.height } : null;
 });
 
+ipcMain.handle('island:get-window-bounds', () => {
+  const primary = screen.getPrimaryDisplay();
+  const b = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : computeOverlayBounds();
+  return {
+    x: b.x,
+    y: b.y,
+    width: b.width,
+    height: b.height,
+    screenX: primary.bounds.x,
+    screenY: primary.bounds.y,
+    screenWidth: primary.bounds.width,
+    screenHeight: primary.bounds.height,
+  };
+});
+
+ipcMain.handle('island:set-content-protection', (_event, enabled) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.setContentProtection(Boolean(enabled));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+});
+
 ipcMain.handle('island:search-query', (_event, { query, category }) => {
   return searchEngine.searchEverything(query, category, windowsNative);
 });
@@ -610,6 +639,22 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    // Grant real-time primary display capture to Liquid Island renderer for genuine live glass refraction
+    session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+      try {
+        const primary = screen.getPrimaryDisplay();
+        const sources = await desktopCapturer.getSources({
+          types: ['screen'],
+          thumbnailSize: { width: 1, height: 1 },
+        });
+        const match =
+          sources.find((s) => String(s.display_id) === String(primary.id)) || sources[0];
+        callback(match ? { video: match } : {});
+      } catch {
+        callback({});
+      }
+    });
+
     createWindow();
     createTray();
     setupQuotaFeedWatcher();

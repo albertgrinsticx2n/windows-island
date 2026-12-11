@@ -7,21 +7,24 @@ interface LiquidGlassSurfaceProps extends React.HTMLAttributes<HTMLDivElement> {
   elevated?: boolean;
   accentColor?: string;
   enableCaustic?: boolean;
-  /** Enables real Snell's Law curved-lens refraction + 3-channel chromatic dispersion */
+  /** Enables real-time Snell's Law curved-lens refraction + subtle optical dispersion */
   enableRefraction?: boolean;
-  /** Optional key that triggers an Apple-style liquid specular sweep shimmer on morph */
+  /** Optional key that triggers an Apple-style specular sweep shimmer on morph */
   morphKey?: string | number;
   children: React.ReactNode;
 }
 
 /**
- * Authentic Apple Liquid Glass (iOS 26 / macOS Tahoe) optical container.
+ * Pure Colorless Real-Time Apple Liquid Glass Surface.
  *
- * Zero-jank animation architecture:
- * - Wallpaper optical plate aligns directly via DOM style inside ResizeObserver
- *   (ZERO React setState calls during 60/120fps Framer Motion springs!).
- * - Snell's Law SVG displacement map initializes immediately on mount and only
- *   re-buckets 180ms AFTER resize settles, preventing mid-morph SVG filter stalls.
+ * Real-time GPU pipeline:
+ * 1. Clips a pill-sized lens viewport (`pillW + 12 x pillH + 12`) containing the
+ *    exact 1:1 screen-aligned live `<video>` stream of whatever is genuinely behind
+ *    the glass on the Windows desktop (dark editors, bright webpages, videos, wallpaper).
+ * 2. Applies GPU optical blur + mathematically exact Snell's Law rounded-bevel
+ *    displacement & subtle 3-channel RGB glass dispersion ONLY across the pill's
+ *    pixels (never full-screen!) with ZERO React re-renders during spring animations.
+ * 3. Renders pure colorless achromatic specular Fresnel rims & physical glass thickness.
  */
 export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSurfaceProps>(
   (
@@ -44,12 +47,12 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
     const filterId = `lg-snell-${reactId}`;
 
     const innerRef = useRef<HTMLDivElement | null>(null);
-    const plateRef = useRef<HTMLDivElement | null>(null);
+    const mediaRef = useRef<HTMLVideoElement | null>(null);
+    const frozenImgRef = useRef<HTMLImageElement | null>(null);
     const optical = useDesktopOpticalBackdrop();
     const opticalRef = useRef(optical);
     opticalRef.current = optical;
 
-    // Debounced settled geometry for Snell's Law displacement map (never churns mid-spring!)
     const [lensGeom, setLensGeom] = useState({ w: 380, h: 36, r: 19 });
     const initializedLensRef = useRef(false);
 
@@ -63,6 +66,20 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
       }
     }, [morphKey]);
 
+    // Bind live GPU MediaStream directly to <video> without copying pixels to CPU
+    useEffect(() => {
+      const video = mediaRef.current;
+      if (!video) return;
+      if (optical.mode === 'live' && optical.liveStream) {
+        if (video.srcObject !== optical.liveStream) {
+          video.srcObject = optical.liveStream;
+          void video.play().catch(() => {});
+        }
+      } else {
+        video.srcObject = null;
+      }
+    }, [optical.mode, optical.liveStream]);
+
     const setRefs = useCallback(
       (node: HTMLDivElement | null) => {
         innerRef.current = node;
@@ -75,18 +92,21 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
       [ref]
     );
 
-    const syncPlateAlignment = useCallback(() => {
+    // Zero-React-render 1:1 GPU screen coordinate alignment of the live video/frozen frame
+    const syncMediaAlignment = useCallback(() => {
       const node = innerRef.current;
-      const plate = plateRef.current;
-      if (!node || !plate) return;
+      const target = mediaRef.current || frozenImgRef.current;
+      if (!node || !target) return;
       const rect = node.getBoundingClientRect();
       const opt = opticalRef.current;
-      const bgOffsetX = -(opt.winX - opt.screenX + Math.round(rect.left) - 8);
-      const bgOffsetY = -(opt.winY - opt.screenY + Math.round(rect.top) - 8);
-      plate.style.backgroundPosition = `${bgOffsetX}px ${bgOffsetY}px`;
+      // +6px compensates for `.liquid-glass-optical-lens { inset: -6px }` bleed margin
+      const offsetX = -(opt.winX - opt.screenX + Math.round(rect.left) - 6);
+      const offsetY = -(opt.winY - opt.screenY + Math.round(rect.top) - 6);
+      target.style.width = `${opt.screenWidth}px`;
+      target.style.height = `${opt.screenHeight}px`;
+      target.style.transform = `translate3d(${offsetX}px, ${offsetY}px, 0)`;
     }, []);
 
-    // Keep wallpaper plate aligned without React re-renders, and debounce lens re-bucketing
     useLayoutEffect(() => {
       if (!enableRefraction) return;
       const node = innerRef.current;
@@ -116,7 +136,7 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
 
       const onFrame = () => {
         raf = null;
-        syncPlateAlignment();
+        syncMediaAlignment();
         if (!initializedLensRef.current) {
           initializedLensRef.current = true;
           commitLensGeom();
@@ -134,28 +154,30 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
         if (raf === null) raf = window.requestAnimationFrame(onFrame);
       });
       ro.observe(node);
-      window.addEventListener('resize', syncPlateAlignment, { passive: true });
+      window.addEventListener('resize', syncMediaAlignment, { passive: true });
       return () => {
         if (raf !== null) window.cancelAnimationFrame(raf);
         if (settleTimer !== null) window.clearTimeout(settleTimer);
         ro.disconnect();
-        window.removeEventListener('resize', syncPlateAlignment);
+        window.removeEventListener('resize', syncMediaAlignment);
       };
-    }, [enableRefraction, syncPlateAlignment]);
+    }, [enableRefraction, syncMediaAlignment]);
 
-    // Also re-align optical plate immediately whenever Electron window moves or loads wallpaper
     useLayoutEffect(() => {
-      syncPlateAlignment();
+      syncMediaAlignment();
     }, [
-      optical.wallpaperUrl,
+      optical.mode,
+      optical.liveStream,
+      optical.frozenFrameUrl,
       optical.winX,
       optical.winY,
       optical.winWidth,
       optical.winHeight,
-      syncPlateAlignment,
+      optical.screenWidth,
+      optical.screenHeight,
+      syncMediaAlignment,
     ]);
 
-    // Cached Snell's Law rounded-capsule optical lens displacement map
     const lensMap = useMemo(() => {
       if (!enableRefraction) return null;
       const bevel = lensGeom.h <= 64 ? Math.min(16, lensGeom.r) : Math.min(24, lensGeom.r);
@@ -185,25 +207,31 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
       (e: React.PointerEvent<HTMLDivElement>) => {
         if (enableCaustic && innerRef.current) {
           innerRef.current.style.setProperty('--caustic-opacity', '0');
-          innerRef.current.style.setProperty('--rim-angle', '148deg');
+          innerRef.current.style.setProperty('--rim-angle', '145deg');
         }
         onPointerLeave?.(e);
       },
       [enableCaustic, onPointerLeave]
     );
 
-    const useElectronOpticalBackdrop =
-      enableRefraction && desktopBridge.isElectron && Boolean(optical.wallpaperUrl);
+    const hasLiveOptical =
+      enableRefraction &&
+      desktopBridge.isElectron &&
+      ((optical.mode === 'live' && Boolean(optical.liveStream)) ||
+        (optical.mode === 'frozen' && Boolean(optical.frozenFrameUrl)));
 
-    const scaleR = lensMap ? Number((lensMap.scale * 0.84).toFixed(1)) : 16;
+    const scaleR = lensMap ? Number((lensMap.scale * 0.85).toFixed(1)) : 16;
     const scaleG = lensMap ? lensMap.scale : 19;
-    const scaleB = lensMap ? Number((lensMap.scale * 1.18).toFixed(1)) : 22.5;
-    const blurStd = elevated ? 6.2 : lensGeom.h <= 64 ? 3.5 : 5.2;
+    const scaleB = lensMap ? Number((lensMap.scale * 1.16).toFixed(1)) : 22;
+    // Silky Apple glass frost: melts underlying text into clean optical bokeh while preserving edge lensing
+    const blurStd = elevated ? 9.5 : lensGeom.h <= 64 ? 5.8 : 8.2;
 
     return (
       <div
         ref={setRefs}
         className={`liquid-glass ${elevated ? 'liquid-glass-elevated' : ''} ${
+          hasLiveOptical ? 'liquid-glass-has-live-optics' : ''
+        } ${
           enableRefraction && !desktopBridge.isElectron && lensMap ? 'liquid-glass-dom-refract' : ''
         } ${className}`}
         style={{
@@ -217,7 +245,7 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
         onPointerLeave={handlePointerLeave}
         {...rest}
       >
-        {/* GPU SVG Optical Refraction + 3-Channel RGB Chromatic Dispersion Filter */}
+        {/* GPU SVG Snell's Law Curved-Bevel Refraction + Subtle 3-Channel Glass Dispersion */}
         {enableRefraction && lensMap && (
           <svg
             width={0}
@@ -228,17 +256,17 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
             <defs>
               <filter
                 id={filterId}
-                x="-6%"
-                y="-6%"
-                width="112%"
-                height="112%"
+                x="-4%"
+                y="-4%"
+                width="108%"
+                height="108%"
                 colorInterpolationFilters="sRGB"
               >
                 <feGaussianBlur in="SourceGraphic" stdDeviation={blurStd} result="frosted" />
                 <feColorMatrix
                   in="frosted"
                   type="saturate"
-                  values={elevated ? '1.78' : '1.68'}
+                  values="1.28"
                   result="vivid"
                 />
                 <feImage
@@ -299,30 +327,45 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
           </svg>
         )}
 
-        {/* Layer 0: Real Screen-Aligned Desktop Optical Backdrop through Snell's Law Lens */}
-        {useElectronOpticalBackdrop && (
+        {/* Layer 0: 100% Real-Time Live Desktop Texture Clipped & Refracted Inside the Pill */}
+        {hasLiveOptical && (
           <div className="liquid-glass-optical-clip" aria-hidden="true">
             <div
-              ref={plateRef}
-              className="liquid-glass-optical-plate"
+              className="liquid-glass-optical-lens"
               style={{
-                backgroundImage: `url(${optical.wallpaperUrl})`,
-                backgroundSize: `${optical.screenWidth}px ${optical.screenHeight}px`,
-                filter: lensMap ? `url(#${filterId})` : `blur(${blurStd}px) saturate(175%)`,
+                filter: lensMap ? `url(#${filterId})` : `blur(${blurStd}px) saturate(128%)`,
               }}
-            />
+            >
+              {optical.mode === 'live' ? (
+                <video
+                  ref={mediaRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="liquid-glass-live-media"
+                />
+              ) : (
+                <img
+                  ref={frozenImgRef}
+                  src={optical.frozenFrameUrl ?? ''}
+                  alt=""
+                  draggable={false}
+                  className="liquid-glass-live-media"
+                />
+              )}
+            </div>
           </div>
         )}
 
-        {/* Layer 1: Subtle Prism / Accent Aura + Curved Liquid Glass Body Tint */}
+        {/* Layer 1: Pure Neutral Colorless Crystal Body Tint (ZERO blue wash!) */}
         <div className="liquid-glass-tint" aria-hidden="true" />
         <div className="liquid-glass-aura" aria-hidden="true" />
 
-        {/* Layer 2: Physical Curved Glass Bevel Meniscus & Prismatic Edge Specular */}
+        {/* Layer 2: Physical Curved Glass Meniscus & Pure White Specular Bevel */}
         <div className="liquid-glass-meniscus" aria-hidden="true" />
         <div className="liquid-glass-bevel-ring" aria-hidden="true" />
 
-        {/* Layer 3: Interactive Pointer-Tracked Caustic Light & Morph Shimmer Wave */}
+        {/* Layer 3: Pointer-Tracked White Glass Caustic & Morph Shimmer */}
         {enableCaustic && <div className="liquid-glass-caustic" aria-hidden="true" />}
         {shimmerTick > 0 && (
           <div key={shimmerTick} className="liquid-glass-morph-shimmer" aria-hidden="true" />

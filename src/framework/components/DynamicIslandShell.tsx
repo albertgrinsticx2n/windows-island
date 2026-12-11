@@ -5,6 +5,7 @@ import {
   ArrowUpToLine,
   BatteryCharging,
   BatteryFull,
+  Camera,
   ChevronLeft,
   ChevronUp,
   CloudSun,
@@ -28,6 +29,7 @@ import {
 import { desktopBridge } from '../bridge/desktopBridge';
 import { useIsland } from '../IslandProvider';
 import { useLiveActivities } from '../LiveActivityBus';
+import { desktopBackdropStore, useDesktopOpticalBackdrop } from '../optical/desktopBackdropStore';
 import {
   SPRING_CONTENT_BLUR,
   SPRING_DRILLDOWN,
@@ -47,9 +49,9 @@ import { useLyricsStore } from '../../plugins/lyrics';
 import { LiquidGlassSurface } from './LiquidGlassSurface';
 
 const GLASS_THEMES: { id: GlassTheme; label: string; desc: string }[] = [
-  { id: 'obsidian', label: '液态曜石', desc: '深邃高对比液态玻璃，适配任意桌面壁纸' },
-  { id: 'crystal', label: '冰晶透亮', desc: 'iOS 26 风格亮色液态磨砂与棱镜高光' },
-  { id: 'aurora', label: '极光琉璃', desc: '蓝紫微光折射边缘与流光环境晕染' },
+  { id: 'obsidian', label: '纯透暗晶', desc: '100% 无色中立烟熏水晶玻璃，实时折射背后画面' },
+  { id: 'crystal', label: '纯净水晶', desc: 'iOS 26 风格高透无色水滴玻璃' },
+  { id: 'aurora', label: '棱镜极光', desc: '可选微弱彩光棱边折射' },
 ];
 
 function formatHHMM(d: Date): string {
@@ -344,6 +346,13 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
   const { now, stats, nativeTaskbarHidden, store: desktopStore } = useDesktopSystem();
   const { activeCity, weather } = useWeatherStore();
   const lyricsSnap = useLyricsStore();
+  const opticalBackdrop = useDesktopOpticalBackdrop();
+
+  // Adapt real-time desktop capture FPS: 10fps when idle compact (~0.3% CPU), 24-30fps when hovered/expanded
+  useEffect(() => {
+    if (!desktopBridge.isElectron) return;
+    desktopBackdropStore.setInteractiveFps(mode !== 'compact' || Boolean(contextMenu || activePopover));
+  }, [mode, contextMenu, activePopover]);
 
   // Dynamically shrink Electron HWND when collapsed to cut GPU compositing by ~97%,
   // expanding immediately (before paint) and delaying shrink until the spring collapse settles.
@@ -618,14 +627,37 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
     ];
 
     if (desktopBridge.isElectron) {
-      items.push({
-        id: 'quit-app',
-        label: '退出 Liquid Island（自动恢复任务栏）',
-        icon: <Power size={13} />,
-        danger: true,
-        dividerBefore: true,
-        onSelect: () => desktopBridge.quitApp(),
-      });
+      items.push(
+        {
+          id: 'screenshot-mode',
+          label:
+            opticalBackdrop.screenshotCountdownSec > 0
+              ? `截图模式中 (${opticalBackdrop.screenshotCountdownSec}s) · 恢复实时玻璃`
+              : '截图模式（定格当前实时玻璃 12 秒）',
+          icon: <Camera size={13} color="#34d399" />,
+          dividerBefore: true,
+          onSelect: () => {
+            if (opticalBackdrop.screenshotCountdownSec > 0) {
+              void desktopBackdropStore.startLiveCapture();
+            } else {
+              void desktopBackdropStore.enterScreenshotMode(12);
+              pluginCtx.pushToast({
+                title: '已开启 12 秒截图模式',
+                subtitle: '当前实时玻璃已定格，可用 Win+Shift+S 完整截屏',
+                accentColor: '#34d399',
+              });
+            }
+          },
+        },
+        {
+          id: 'quit-app',
+          label: '退出 Liquid Island（自动恢复任务栏）',
+          icon: <Power size={13} />,
+          danger: true,
+          dividerBefore: true,
+          onSelect: () => desktopBridge.quitApp(),
+        }
+      );
     }
 
     const anchor =

@@ -394,6 +394,20 @@ export const desktopBridge: ElectronIslandBridge = {
     return null;
   },
 
+  async getWindowBounds() {
+    if (window.islandBridge?.getWindowBounds) {
+      return window.islandBridge.getWindowBounds();
+    }
+    return null;
+  },
+
+  async setContentProtection(enabled: boolean) {
+    if (window.islandBridge?.setContentProtection) {
+      return window.islandBridge.setContentProtection(Boolean(enabled));
+    }
+    return false;
+  },
+
   onWindowBounds(listener) {
     if (window.islandBridge?.onWindowBounds) {
       return window.islandBridge.onWindowBounds(listener);

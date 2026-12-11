@@ -138,6 +138,14 @@ contextBridge.exposeInMainWorld('islandBridge', {
     return ipcRenderer.invoke('island:get-wallpaper-backdrop');
   },
 
+  getWindowBounds() {
+    return ipcRenderer.invoke('island:get-window-bounds');
+  },
+
+  setContentProtection(enabled) {
+    return ipcRenderer.invoke('island:set-content-protection', Boolean(enabled));
+  },
+
   onWindowBounds(listener) {
     const handler = (_event, bounds) => listener(bounds);
     ipcRenderer.on('island:window-bounds', handler);

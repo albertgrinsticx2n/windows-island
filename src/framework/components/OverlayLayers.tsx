@@ -93,21 +93,21 @@ export const OverlayLayers: React.FC = () => {
 
   return (
     <>
-      {/* Z-LAYER 20: Transient Island Toasts (shifts cleanly to top-left when Island is expanded) */}
+      {/* Z-LAYER 20: Transient Island Toasts (bottom-centered when expanded so it never overlaps header tabs) */}
       <div
         style={{
           position: 'fixed',
-          top: mode === 'expanded' ? 14 : 58,
-          left: mode === 'expanded' ? 16 : '50%',
-          transform: mode === 'expanded' ? 'none' : 'translateX(-50%)',
+          ...(mode === 'expanded' ? { bottom: 16 } : { top: 58 }),
+          left: '50%',
+          transform: 'translateX(-50%)',
           zIndex: 20,
           display: 'flex',
           flexDirection: 'column',
-          alignItems: mode === 'expanded' ? 'flex-start' : 'center',
+          alignItems: 'center',
           gap: 8,
           pointerEvents: 'none',
           width: 'max-content',
-          maxWidth: mode === 'expanded' ? 'calc(50vw - 260px)' : '92vw',
+          maxWidth: '90vw',
           minWidth: 220,
         }}
       >

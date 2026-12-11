@@ -377,6 +377,8 @@ export interface ElectronIslandBridge {
   ) => Promise<{ ok: boolean; status?: number; data?: unknown; error?: string }>;
   getActiveDownloads: () => Promise<ActiveDownloadInfo[]>;
   getWallpaperBackdrop: () => Promise<WallpaperBackdropInfo | null>;
+  getWindowBounds: () => Promise<WindowBoundsInfo | null>;
+  setContentProtection: (enabled: boolean) => Promise<boolean>;
   onWindowBounds: (listener: (bounds: WindowBoundsInfo) => void) => () => void;
 
   // Aggregated Universal Search (Apps + Folders + Files + SystemIndex)
