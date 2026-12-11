@@ -1,0 +1,630 @@
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-mono: "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+  /* ========================================================================
+     APPLE LIQUID GLASS — OBSIDIAN (iOS 26 / macOS Tahoe Dark Crystal Glass)
+     Clear smoked optical lens with high vibrancy, curved Fresnel bevel rim,
+     internal refraction depth shadow, and subtle prismatic dispersion.
+     ======================================================================== */
+  --glass-bg: rgba(14, 20, 36, 0.28);
+  --glass-bg-elevated: rgba(16, 22, 40, 0.42);
+  --glass-tint-gradient: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(22, 32, 56, 0.26) 38%,
+    rgba(10, 15, 28, 0.44) 100%
+  );
+  --glass-tint-elevated: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.17) 0%,
+    rgba(20, 28, 50, 0.42) 42%,
+    rgba(10, 14, 28, 0.58) 100%
+  );
+  --glass-optical-opacity: 0.66;
+  --glass-optical-elevated-opacity: 0.74;
+
+  --glass-card-bg: rgba(255, 255, 255, 0.08);
+  --glass-card-bg-hover: rgba(255, 255, 255, 0.145);
+  --glass-card-border: rgba(255, 255, 255, 0.16);
+  --glass-rim-top: rgba(255, 255, 255, 0.84);
+  --glass-rim-mid: rgba(210, 234, 255, 0.22);
+  --glass-rim-bottom: rgba(165, 220, 255, 0.56);
+  --glass-rim-prism: rgba(196, 181, 253, 0.34);
+  --glass-sheen: rgba(255, 255, 255, 0.32);
+  --glass-caustic: rgba(224, 244, 255, 0.34);
+  --glass-bevel-inset:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.52),
+    inset 0 -1.5px 2px rgba(145, 210, 255, 0.26),
+    inset 1.5px 0 2px rgba(255, 255, 255, 0.16),
+    inset -1.5px 0 2px rgba(175, 220, 255, 0.16),
+    inset 0 0 14px rgba(255, 255, 255, 0.05);
+  --glass-shadow:
+    0 20px 50px -12px rgba(0, 0, 0, 0.52),
+    0 8px 22px -6px rgba(0, 0, 0, 0.34),
+    0 0 0 0.5px rgba(255, 255, 255, 0.18);
+
+  --text-primary: rgba(255, 255, 255, 0.98);
+  --text-secondary: rgba(232, 240, 255, 0.78);
+  --text-muted: rgba(202, 214, 238, 0.58);
+  --text-optical-shadow: 0 1px 2px rgba(4, 8, 20, 0.32);
+  --divider: rgba(255, 255, 255, 0.12);
+  --input-bg: rgba(8, 12, 24, 0.32);
+  --input-border: rgba(255, 255, 255, 0.18);
+  --scrim: rgba(6, 10, 20, 0.44);
+  --accent-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.12));
+  --scrollbar-thumb: rgba(255, 255, 255, 0.24);
+}
+
+[data-glass-theme="crystal"] {
+  /* ========================================================================
+     APPLE LIQUID GLASS — CRYSTAL (iOS 26 Pure Clear Water-Droplet Glass)
+     ======================================================================== */
+  --glass-bg: rgba(248, 252, 255, 0.34);
+  --glass-bg-elevated: rgba(252, 254, 255, 0.52);
+  --glass-tint-gradient: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(240, 248, 255, 0.28) 46%,
+    rgba(222, 238, 255, 0.44) 100%
+  );
+  --glass-tint-elevated: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(242, 249, 255, 0.48) 50%,
+    rgba(226, 240, 255, 0.62) 100%
+  );
+  --glass-optical-opacity: 0.7;
+  --glass-optical-elevated-opacity: 0.78;
+
+  --glass-card-bg: rgba(255, 255, 255, 0.48);
+  --glass-card-bg-hover: rgba(255, 255, 255, 0.74);
+  --glass-card-border: rgba(255, 255, 255, 0.68);
+  --glass-rim-top: rgba(255, 255, 255, 0.98);
+  --glass-rim-mid: rgba(255, 255, 255, 0.54);
+  --glass-rim-bottom: rgba(186, 224, 255, 0.85);
+  --glass-rim-prism: rgba(216, 180, 254, 0.45);
+  --glass-sheen: rgba(255, 255, 255, 0.72);
+  --glass-caustic: rgba(255, 255, 255, 0.86);
+  --glass-bevel-inset:
+    inset 0 2px 1.5px rgba(255, 255, 255, 0.92),
+    inset 0 -1.5px 2px rgba(140, 185, 235, 0.36),
+    inset 1.5px 0 2px rgba(255, 255, 255, 0.56),
+    inset -1.5px 0 2px rgba(255, 255, 255, 0.48),
+    inset 0 0 18px rgba(255, 255, 255, 0.16);
+  --glass-shadow:
+    0 22px 54px -12px rgba(15, 23, 42, 0.24),
+    0 8px 22px -6px rgba(15, 23, 42, 0.14),
+    0 0 0 0.5px rgba(255, 255, 255, 0.85);
+
+  --text-primary: rgba(15, 23, 42, 0.95);
+  --text-secondary: rgba(30, 41, 59, 0.78);
+  --text-muted: rgba(51, 65, 85, 0.66);
+  --text-optical-shadow: 0 1px 1px rgba(255, 255, 255, 0.45);
+  --divider: rgba(15, 23, 42, 0.1);
+  --input-bg: rgba(255, 255, 255, 0.68);
+  --input-border: rgba(15, 23, 42, 0.14);
+  --scrim: rgba(226, 238, 252, 0.48);
+  --accent-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.54));
+  --scrollbar-thumb: rgba(15, 23, 42, 0.22);
+}
+
+[data-glass-theme="aurora"] {
+  /* ========================================================================
+     APPLE LIQUID GLASS — AURORA (Prismatic Iridescent Sapphire Glass)
+     ======================================================================== */
+  --glass-bg: rgba(14, 20, 44, 0.26);
+  --glass-bg-elevated: rgba(16, 24, 52, 0.42);
+  --glass-tint-gradient: linear-gradient(
+    155deg,
+    rgba(165, 225, 255, 0.18) 0%,
+    rgba(96, 130, 255, 0.18) 38%,
+    rgba(16, 22, 48, 0.44) 100%
+  );
+  --glass-tint-elevated: linear-gradient(
+    155deg,
+    rgba(165, 225, 255, 0.22) 0%,
+    rgba(88, 120, 240, 0.26) 44%,
+    rgba(12, 18, 42, 0.56) 100%
+  );
+  --glass-optical-opacity: 0.72;
+  --glass-optical-elevated-opacity: 0.78;
+
+  --glass-card-bg: rgba(160, 205, 255, 0.1);
+  --glass-card-bg-hover: rgba(170, 215, 255, 0.17);
+  --glass-card-border: rgba(175, 220, 255, 0.22);
+  --glass-rim-top: rgba(196, 240, 255, 0.9);
+  --glass-rim-mid: rgba(196, 160, 255, 0.34);
+  --glass-rim-bottom: rgba(110, 231, 255, 0.7);
+  --glass-rim-prism: rgba(244, 114, 182, 0.42);
+  --glass-sheen: rgba(190, 235, 255, 0.34);
+  --glass-caustic: rgba(155, 230, 255, 0.38);
+  --glass-bevel-inset:
+    inset 0 1.5px 1.5px rgba(210, 242, 255, 0.62),
+    inset 0 -1.5px 2.5px rgba(125, 211, 252, 0.36),
+    inset 1.5px 0 2px rgba(196, 181, 253, 0.24),
+    inset -1.5px 0 2px rgba(103, 232, 249, 0.24),
+    inset 0 0 16px rgba(147, 197, 253, 0.08);
+  --glass-shadow:
+    0 24px 60px -10px rgba(6, 12, 36, 0.62),
+    0 8px 24px -4px rgba(38, 72, 168, 0.32),
+    0 0 0 0.5px rgba(180, 228, 255, 0.32);
+
+  --text-primary: rgba(248, 252, 255, 0.98);
+  --text-secondary: rgba(218, 234, 255, 0.8);
+  --text-muted: rgba(178, 202, 240, 0.6);
+  --text-optical-shadow: 0 1px 2px rgba(6, 10, 30, 0.35);
+  --divider: rgba(175, 220, 255, 0.16);
+  --input-bg: rgba(8, 12, 28, 0.36);
+  --input-border: rgba(175, 220, 255, 0.24);
+  --scrim: rgba(8, 12, 28, 0.46);
+  --accent-pill-bg: linear-gradient(180deg, rgba(165, 220, 255, 0.28), rgba(135, 195, 255, 0.14));
+  --scrollbar-thumb: rgba(175, 220, 255, 0.26);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  user-select: none;
+}
+
+/* Browser Preview Wallpaper Canvas (hidden in Electron desktop overlay) */
+.preview-backdrop {
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 60% at 22% 18%, rgba(56, 189, 248, 0.38), transparent 60%),
+    radial-gradient(ellipse 75% 55% at 78% 22%, rgba(168, 85, 247, 0.34), transparent 62%),
+    radial-gradient(ellipse 65% 60% at 50% 82%, rgba(16, 185, 129, 0.28), transparent 60%),
+    linear-gradient(145deg, #0b1020 0%, #141c33 48%, #0d1324 100%);
+  transition: background 0.5s ease;
+}
+
+.preview-backdrop[data-wallpaper="daylight"] {
+  background:
+    radial-gradient(ellipse 80% 60% at 18% 20%, rgba(125, 211, 252, 0.62), transparent 60%),
+    radial-gradient(ellipse 75% 55% at 82% 24%, rgba(244, 114, 182, 0.38), transparent 60%),
+    radial-gradient(ellipse 70% 65% at 50% 88%, rgba(167, 243, 208, 0.54), transparent 60%),
+    linear-gradient(155deg, #dbeafe 0%, #ede9fe 52%, #e0f2fe 100%);
+}
+
+/* =========================================================================
+   AUTHENTIC APPLE LIQUID GLASS OPTICAL SURFACE
+   Real Snell's Law curved lens refraction + 3-channel RGB chromatic edge
+   dispersion + 360° pointer-reactive Fresnel specular rim + physical bevel.
+   ========================================================================= */
+.liquid-glass {
+  position: relative;
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  color: var(--text-primary);
+  text-shadow: var(--text-optical-shadow);
+  isolation: isolate;
+}
+
+.liquid-glass-elevated {
+  background: var(--glass-bg-elevated);
+}
+
+/* Browser-preview live DOM backdrop refraction */
+.liquid-glass-dom-refract {
+  backdrop-filter: var(--lg-filter-url) blur(8px) saturate(195%) brightness(1.06);
+  -webkit-backdrop-filter: var(--lg-filter-url) blur(8px) saturate(195%) brightness(1.06);
+}
+
+/* Electron real desktop optical backdrop clipped strictly to the morphing pill */
+.liquid-glass-optical-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  opacity: var(--glass-optical-opacity);
+}
+
+.liquid-glass-elevated > .liquid-glass-optical-clip {
+  opacity: var(--glass-optical-elevated-opacity);
+}
+
+.liquid-glass-optical-plate {
+  position: absolute;
+  inset: -8px;
+  background-repeat: no-repeat;
+  will-change: filter, background-position;
+  transform: translateZ(0);
+}
+
+/* Translucent liquid crystal body tint */
+.liquid-glass-tint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background: var(--glass-tint-gradient);
+}
+
+.liquid-glass-elevated > .liquid-glass-tint {
+  background: var(--glass-tint-elevated);
+}
+
+/* 360° Dynamic Fresnel Specular Curved-Glass Rim (rotates toward pointer) */
+.liquid-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: linear-gradient(
+    var(--rim-angle, 148deg),
+    var(--glass-rim-top) 0%,
+    var(--glass-rim-mid) 28%,
+    rgba(255, 255, 255, 0.04) 50%,
+    var(--glass-rim-prism) 76%,
+    var(--glass-rim-bottom) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* Secondary razor-thin outer grazing highlight for true crystal thickness */
+.liquid-glass::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: var(--glass-bevel-inset);
+}
+
+/* Inner curved glass bevel ring (simulates total-internal-reflection lip) */
+.liquid-glass-bevel-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    radial-gradient(ellipse 90% 42% at 50% 0%, rgba(255, 255, 255, 0.14), transparent 72%),
+    radial-gradient(ellipse 75% 32% at 50% 100%, rgba(165, 225, 255, 0.1), transparent 72%);
+  mix-blend-mode: screen;
+}
+
+/* Curved upper glass meniscus dome reflection (seamless across capsule caps) */
+.liquid-glass-meniscus {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.liquid-glass-meniscus::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    ellipse 96% 58% at 50% -18%,
+    var(--glass-sheen) 0%,
+    rgba(255, 255, 255, 0.05) 50%,
+    transparent 76%
+  );
+}
+
+/* Interactive cursor caustic reflection inside curved glass */
+.liquid-glass-caustic {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 4;
+  opacity: var(--caustic-opacity, 0);
+  transition: opacity 0.26s ease;
+  background: radial-gradient(
+    190px circle at var(--lx, 50%) var(--ly, 20%),
+    var(--glass-caustic) 0%,
+    rgba(255, 255, 255, 0.05) 42%,
+    transparent 74%
+  );
+  mix-blend-mode: screen;
+}
+
+/* Subtle ambient chromatic color bleed */
+.liquid-glass-aura {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.16;
+  background:
+    radial-gradient(ellipse 62% 50% at 15% 0%, var(--island-accent, #60a5fa), transparent 68%),
+    radial-gradient(ellipse 52% 45% at 88% 100%, rgba(168, 85, 247, 0.45), transparent 72%);
+  transition: opacity 0.4s ease;
+}
+
+[data-glass-theme="crystal"] .liquid-glass-aura {
+  opacity: 0.1;
+}
+
+[data-glass-theme="aurora"] .liquid-glass-aura {
+  opacity: 0.28;
+}
+
+/* Liquid Specular Shimmer Wave triggered during Apple morph transitions */
+@keyframes liquid-morph-sweep {
+  0% {
+    transform: translate3d(-130%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(210%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+.liquid-glass-morph-shimmer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.liquid-glass-morph-shimmer::before {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 44%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.26) 46%,
+    rgba(190, 235, 255, 0.34) 54%,
+    transparent 100%
+  );
+  animation: liquid-morph-sweep 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Sub-cards inside the expanded island — crisp carved glass facets */
+.glass-subcard {
+  position: relative;
+  background: var(--glass-card-bg);
+  border: 1px solid var(--glass-card-border);
+  border-radius: 18px;
+  transition:
+    background 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.22s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
+    0 2px 10px -4px rgba(0, 0, 0, 0.16);
+}
+
+.glass-subcard-interactive {
+  cursor: pointer;
+}
+
+.glass-subcard-interactive:hover {
+  background: var(--glass-card-bg-hover);
+  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
+    0 6px 18px -6px rgba(0, 0, 0, 0.24);
+}
+
+.glass-subcard-interactive:active {
+  transform: scale(0.985);
+}
+
+[data-glass-theme="crystal"] .glass-subcard-interactive:hover {
+  border-color: rgba(255, 255, 255, 0.92);
+}
+
+/* Glass buttons & icon pills — tactile liquid-gel press feel */
+.glass-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--glass-card-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  padding: 0;
+}
+
+.glass-icon-btn:hover {
+  background: var(--glass-card-bg-hover);
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.3);
+  transform: scale(1.05);
+}
+
+.glass-icon-btn:active {
+  transform: scale(0.88, 0.94);
+}
+
+[data-glass-theme="crystal"] .glass-icon-btn {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(15, 23, 42, 0.12);
+  color: rgba(15, 23, 42, 0.84);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+[data-glass-theme="crystal"] .glass-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.86);
+  color: rgba(15, 23, 42, 0.96);
+  border-color: rgba(15, 23, 42, 0.2);
+}
+
+.glass-icon-btn[data-active="true"] {
+  background: var(--accent-pill-bg);
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.glass-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-card-border);
+  background: var(--glass-card-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.glass-pill-btn:hover {
+  background: var(--glass-card-bg-hover);
+  border-color: rgba(255, 255, 255, 0.32);
+  transform: scale(1.025);
+}
+
+.glass-pill-btn:active {
+  transform: scale(0.95, 0.91);
+}
+
+.glass-pill-btn-primary {
+  background: linear-gradient(180deg, rgba(72, 148, 255, 0.94), rgba(86, 98, 245, 0.92));
+  border-color: rgba(255, 255, 255, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    0 4px 14px -3px rgba(59, 130, 246, 0.48);
+  color: #ffffff;
+}
+
+.glass-pill-btn-primary:hover {
+  background: linear-gradient(180deg, rgba(84, 158, 255, 1), rgba(99, 102, 241, 1));
+}
+
+.glass-pill-btn-danger {
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.9), rgba(220, 38, 38, 0.9));
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  color: #ffffff;
+}
+
+.glass-pill-btn-danger:hover {
+  background: linear-gradient(180deg, rgba(248, 78, 108, 1), rgba(239, 68, 68, 1));
+}
+
+/* Inputs inside sheets */
+.glass-input,
+.glass-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 11px;
+  border: 1px solid var(--input-border);
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.glass-input:focus,
+.glass-select:focus {
+  border-color: rgba(96, 165, 250, 0.85);
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.22);
+}
+
+.glass-select option {
+  background: #141824;
+  color: #f8fafc;
+}
+
+[data-glass-theme="crystal"] .glass-select option {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+/* Custom ultra-clean scrollbar */
+.glass-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.glass-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.glass-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.glass-scroll::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+}
+
+/* Tabular numbers for silky countdowns without horizontal jitter */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.86); }
+}
+
+.pulse-dot {
+  animation: pulse-soft 2.2s ease-in-out infinite;
+}
