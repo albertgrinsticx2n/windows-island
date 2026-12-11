@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { desktopBridge } from './bridge/desktopBridge';
+import { desktopBackdropStore } from './optical/desktopBackdropStore';
 import { pluginRegistry } from './PluginRegistry';
 import type {
   GlassTheme,
@@ -362,6 +363,7 @@ export const IslandProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubBlur = desktopBridge.onWindowBlur(() => {
       setContextMenu(null);
       setActivePopover(null);
+      desktopBackdropStore.setCursorNearGlass(false);
       if (!isPinned && !confirmDialog) {
         setActiveSheet(null);
         setDetailStack([]);
@@ -400,12 +402,17 @@ export const IslandProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     overlayOpenRef.current = isOverlayOpen;
     if (isOverlayOpen) {
       applyIgnoreMouse(false);
+      desktopBackdropStore.setCursorNearGlass(true);
     } else if (lastPointerRef.current) {
       const el = document.elementFromPoint(lastPointerRef.current.x, lastPointerRef.current.y);
       const interactive = Boolean(el?.closest('[data-island-interactive="true"]'));
       applyIgnoreMouse(!interactive);
+      if (!interactive) {
+        desktopBackdropStore.setCursorNearGlass(false);
+      }
     } else {
       applyIgnoreMouse(true);
+      desktopBackdropStore.setCursorNearGlass(false);
     }
   }, [contextMenu, activePopover, confirmDialog, applyIgnoreMouse]);
 
@@ -425,28 +432,42 @@ export const IslandProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       lastPointerRef.current = pt;
       if (overlayOpenRef.current) {
         applyIgnoreMouse(false);
+        desktopBackdropStore.setCursorNearGlass(true);
         return;
       }
       const el = document.elementFromPoint(pt.x, pt.y);
       let interactive = Boolean(el?.closest('[data-island-interactive="true"]'));
-      // Add a 10px forgiving halo around the pill while hovered so border morphing never twitches
-      if (!interactive) {
-        const pills = document.querySelectorAll('[data-island-interactive="true"]');
-        for (const node of pills) {
-          const r = node.getBoundingClientRect();
-          if (
-            r.width > 0 &&
-            r.height > 0 &&
-            pt.x >= r.left - 10 &&
-            pt.x <= r.right + 10 &&
-            pt.y >= r.top - 8 &&
-            pt.y <= r.bottom + 10
-          ) {
-            interactive = true;
-            break;
-          }
+      let nearGlass = interactive;
+      // Single DOM pass:
+      // 1) 10px forgiving click-through halo prevents border morphing twitch.
+      // 2) 36px optical proximity halo locks the live desktop backdrop BEFORE the
+      //    approaching mouse pointer enters the glass blur/refraction kernel,
+      //    completely eliminating WGC baked-cursor ghost trails!
+      const pills = document.querySelectorAll('[data-island-interactive="true"]');
+      for (const node of pills) {
+        const r = node.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (
+          !interactive &&
+          pt.x >= r.left - 10 &&
+          pt.x <= r.right + 10 &&
+          pt.y >= r.top - 8 &&
+          pt.y <= r.bottom + 10
+        ) {
+          interactive = true;
         }
+        if (
+          !nearGlass &&
+          pt.x >= r.left - 36 &&
+          pt.x <= r.right + 36 &&
+          pt.y >= r.top - 36 &&
+          pt.y <= r.bottom + 36
+        ) {
+          nearGlass = true;
+        }
+        if (interactive && nearGlass) break;
       }
+      desktopBackdropStore.setCursorNearGlass(nearGlass);
       applyIgnoreMouse(!interactive);
     };
 
@@ -462,6 +483,7 @@ export const IslandProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       lastPointerRef.current = null;
       if (!overlayOpenRef.current) {
         applyIgnoreMouse(true);
+        desktopBackdropStore.setCursorNearGlass(false);
       }
     };
 

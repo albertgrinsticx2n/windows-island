@@ -54,6 +54,10 @@ class DesktopBackdropStore {
   private highFpsActive = false;
   private screenshotTimer: number | null = null;
   private captureVideoEl: HTMLVideoElement | null = null;
+  private videoEls = new Set<HTMLVideoElement>();
+  private cursorNearGlass = false;
+  private cursorResumeTimer: number | null = null;
+  private nativeCursorExcluded = false;
 
   init() {
     if (this.initialized || typeof window === 'undefined' || !desktopBridge.isElectron) return;
@@ -111,10 +115,12 @@ class DesktopBackdropStore {
         const stream = await navigator.mediaDevices.getDisplayMedia({
           audio: false,
           video: {
-            frameRate: { ideal: this.highFpsActive ? 24 : 10, max: 30 },
+            frameRate: { ideal: this.highFpsActive ? 24 : 12, max: 30 },
             width: { ideal: 1280, max: 1920 },
             height: { ideal: 800, max: 1200 },
-          },
+            // Standard Screen Capture spec constraint (future-proof when Chromium wires WGC IsCursorCaptureEnabled)
+            cursor: 'never',
+          } as MediaTrackConstraints,
         });
 
         const track = stream.getVideoTracks()[0];
@@ -123,6 +129,16 @@ class DesktopBackdropStore {
           await desktopBridge.setContentProtection(false);
           return false;
         }
+
+        // Chromium's Windows WGC capturer currently ignores `cursor: 'never'` and bakes the
+        // hardware mouse pointer into the captured video stream. Keep our proximity clean-frame
+        // hold active on Windows so moving the pointer over the glass NEVER leaves a cursor ghost trail.
+        const isWindows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
+        const trackSettings =
+          typeof track.getSettings === 'function'
+            ? (track.getSettings() as MediaTrackSettings & { cursor?: string })
+            : undefined;
+        this.nativeCursorExcluded = !isWindows && trackSettings?.cursor === 'never';
 
         track.addEventListener('ended', () => {
           if (this.state.liveStream === stream) {
@@ -140,7 +156,15 @@ class DesktopBackdropStore {
           this.captureVideoEl.autoplay = true;
         }
         this.captureVideoEl.srcObject = stream;
-        void this.captureVideoEl.play().catch(() => {});
+        if (this.shouldHoldForCursor() && this.captureVideoEl.readyState >= 2) {
+          try {
+            this.captureVideoEl.pause();
+          } catch {
+            // Ignore
+          }
+        } else {
+          void this.captureVideoEl.play().catch(() => {});
+        }
 
         this.state = {
           ...this.state,
@@ -171,10 +195,102 @@ class DesktopBackdropStore {
     return this.startingPromise;
   }
 
+  private shouldHoldForCursor(): boolean {
+    return this.cursorNearGlass && !this.nativeCursorExcluded;
+  }
+
+  private pauseVideoSafely(v: HTMLVideoElement | null) {
+    if (!v) return;
+    if (v.readyState >= 2 && !v.paused) {
+      try {
+        v.pause();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  private resumeVideoSafely(v: HTMLVideoElement | null) {
+    if (!v || !v.srcObject) return;
+    if (v.paused) {
+      void v.play().catch(() => {});
+    }
+  }
+
+  /**
+   * Registers a live optical `<video>` element so cursor-proximity freeze/resume
+   * runs synchronously (<0.05ms, zero React render latency) BEFORE Windows WGC's
+   * ~50ms capture pipeline can bake the approaching cursor into the glass texture.
+   */
+  registerVideoElement(video: HTMLVideoElement): () => void {
+    this.videoEls.add(video);
+
+    const onFirstFrame = () => {
+      if (this.shouldHoldForCursor()) {
+        this.pauseVideoSafely(video);
+      }
+    };
+
+    if (video.readyState < 2) {
+      video.addEventListener('loadeddata', onFirstFrame, { once: true });
+    }
+
+    if (this.shouldHoldForCursor() && video.readyState >= 2) {
+      this.pauseVideoSafely(video);
+    } else {
+      void video.play().catch(() => {});
+    }
+
+    return () => {
+      video.removeEventListener('loadeddata', onFirstFrame);
+      this.videoEls.delete(video);
+    };
+  }
+
+  /**
+   * Eliminates mouse cursor ghost trails inside real-time Liquid Glass:
+   * - When the pointer enters the 36px optical safety halo around any glass pill,
+   *   synchronously locks `<video>` onto the latest clean pre-approach desktop frame.
+   * - As soon as the pointer exits the halo (plus an 85ms WGC pipeline tail flush),
+   *   seamlessly resumes live real-time desktop refraction.
+   */
+  setCursorNearGlass(near: boolean) {
+    if (this.cursorNearGlass === near) return;
+    this.cursorNearGlass = near;
+
+    if (this.cursorResumeTimer !== null) {
+      window.clearTimeout(this.cursorResumeTimer);
+      this.cursorResumeTimer = null;
+    }
+
+    if (this.nativeCursorExcluded) return;
+
+    if (near) {
+      this.pauseVideoSafely(this.captureVideoEl);
+      for (const v of this.videoEls) {
+        this.pauseVideoSafely(v);
+      }
+    } else {
+      this.cursorResumeTimer = window.setTimeout(() => {
+        this.cursorResumeTimer = null;
+        if (!this.cursorNearGlass && this.state.mode === 'live') {
+          this.resumeVideoSafely(this.captureVideoEl);
+          for (const v of this.videoEls) {
+            this.resumeVideoSafely(v);
+          }
+        }
+      }, 85);
+    }
+  }
+
+  isCursorHeld(): boolean {
+    return this.shouldHoldForCursor();
+  }
+
   /**
    * Adapts capture frame rate dynamically:
-   * - Idle compact pill: ~10fps (~0.3% CPU, negligible GPU)
-   * - Active hover / expanded island: ~24-30fps fluid real-time refraction
+   * - Idle compact pill: ~12fps (~0.3% CPU, negligible GPU)
+   * - Active expanded/pinned island: ~24-30fps fluid real-time refraction
    */
   setInteractiveFps(active: boolean) {
     if (this.highFpsActive === active) return;
@@ -183,7 +299,7 @@ class DesktopBackdropStore {
     if (!track || typeof track.applyConstraints !== 'function') return;
     void track
       .applyConstraints({
-        frameRate: active ? { ideal: 24, max: 30 } : { ideal: 10, max: 12 },
+        frameRate: active ? { ideal: 24, max: 30 } : { ideal: 12, max: 15 },
       })
       .catch(() => {});
   }

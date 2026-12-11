@@ -30,7 +30,7 @@
   --glass-rim-bottom: rgba(255, 255, 255, 0.46);
   --glass-rim-prism: rgba(255, 255, 255, 0.14);
   --glass-sheen: rgba(255, 255, 255, 0.24);
-  --glass-caustic: rgba(255, 255, 255, 0.28);
+  --glass-caustic: rgba(255, 255, 255, 0.18);
   --glass-bevel-inset:
     inset 0 1.5px 1px rgba(255, 255, 255, 0.54),
     inset 0 -1.5px 1.5px rgba(255, 255, 255, 0.20),
@@ -82,7 +82,7 @@
   --glass-rim-bottom: rgba(255, 255, 255, 0.80);
   --glass-rim-prism: rgba(255, 255, 255, 0.38);
   --glass-sheen: rgba(255, 255, 255, 0.66);
-  --glass-caustic: rgba(255, 255, 255, 0.84);
+  --glass-caustic: rgba(255, 255, 255, 0.58);
   --glass-bevel-inset:
     inset 0 2px 1.5px rgba(255, 255, 255, 0.94),
     inset 0 -1.5px 2px rgba(255, 255, 255, 0.42),
@@ -348,12 +348,12 @@ body,
   pointer-events: none;
   z-index: 4;
   opacity: var(--caustic-opacity, 0);
-  transition: opacity 0.26s ease;
+  transition: opacity 0.18s ease;
   background: radial-gradient(
-    180px circle at var(--lx, 50%) var(--ly, 20%),
+    148px circle at var(--lx, 50%) var(--ly, 20%),
     var(--glass-caustic) 0%,
-    rgba(255, 255, 255, 0.04) 40%,
-    transparent 72%
+    rgba(255, 255, 255, 0.03) 40%,
+    transparent 70%
   );
   mix-blend-mode: screen;
 }

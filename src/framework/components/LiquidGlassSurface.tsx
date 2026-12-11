@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { desktopBridge } from '../bridge/desktopBridge';
-import { useDesktopOpticalBackdrop } from '../optical/desktopBackdropStore';
+import { desktopBackdropStore, useDesktopOpticalBackdrop } from '../optical/desktopBackdropStore';
 import { getSnellLensMap } from '../optical/snellLens';
 
 interface LiquidGlassSurfaceProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -37,6 +37,7 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
       className = '',
       style,
       children,
+      onPointerEnter,
       onPointerMove,
       onPointerLeave,
       ...rest
@@ -66,15 +67,15 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
       }
     }, [morphKey]);
 
-    // Bind live GPU MediaStream directly to <video> without copying pixels to CPU
+    // Bind live GPU MediaStream directly to <video> and register for synchronous cursor-clean hold
     useEffect(() => {
       const video = mediaRef.current;
       if (!video) return;
       if (optical.mode === 'live' && optical.liveStream) {
         if (video.srcObject !== optical.liveStream) {
           video.srcObject = optical.liveStream;
-          void video.play().catch(() => {});
         }
+        return desktopBackdropStore.registerVideoElement(video);
       } else {
         video.srcObject = null;
       }
@@ -184,19 +185,51 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
       return getSnellLensMap(lensGeom.w, lensGeom.h, lensGeom.r, bevel);
     }, [enableRefraction, lensGeom.w, lensGeom.h, lensGeom.r]);
 
+    const causticRafRef = useRef<number | null>(null);
+    const pendingCausticRef = useRef<{ clientX: number; clientY: number } | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (causticRafRef.current !== null) {
+          window.cancelAnimationFrame(causticRafRef.current);
+          causticRafRef.current = null;
+        }
+      };
+    }, []);
+
+    const handlePointerEnter = useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        if (desktopBridge.isElectron) {
+          // Synchronous freeze fallback if pointer enters the glass directly in one fast jump
+          desktopBackdropStore.setCursorNearGlass(true);
+        }
+        onPointerEnter?.(e);
+      },
+      [onPointerEnter]
+    );
+
     const handlePointerMove = useCallback(
       (e: React.PointerEvent<HTMLDivElement>) => {
         if (enableCaustic && innerRef.current) {
-          const rect = innerRef.current.getBoundingClientRect();
-          const x = e.clientX - rect.left;
-          const y = e.clientY - rect.top;
-          const deg = Math.round(
-            (Math.atan2(y - rect.height / 2, x - rect.width / 2) * 180) / Math.PI + 90
-          );
-          innerRef.current.style.setProperty('--lx', `${Math.round(x)}px`);
-          innerRef.current.style.setProperty('--ly', `${Math.round(y)}px`);
-          innerRef.current.style.setProperty('--rim-angle', `${deg}deg`);
-          innerRef.current.style.setProperty('--caustic-opacity', '1');
+          pendingCausticRef.current = { clientX: e.clientX, clientY: e.clientY };
+          if (causticRafRef.current === null) {
+            causticRafRef.current = window.requestAnimationFrame(() => {
+              causticRafRef.current = null;
+              const node = innerRef.current;
+              const pt = pendingCausticRef.current;
+              if (!node || !pt) return;
+              const rect = node.getBoundingClientRect();
+              const x = pt.clientX - rect.left;
+              const y = pt.clientY - rect.top;
+              const deg = Math.round(
+                (Math.atan2(y - rect.height / 2, x - rect.width / 2) * 180) / Math.PI + 90
+              );
+              node.style.setProperty('--lx', `${Math.round(x)}px`);
+              node.style.setProperty('--ly', `${Math.round(y)}px`);
+              node.style.setProperty('--rim-angle', `${deg}deg`);
+              node.style.setProperty('--caustic-opacity', '1');
+            });
+          }
         }
         onPointerMove?.(e);
       },
@@ -205,6 +238,11 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
 
     const handlePointerLeave = useCallback(
       (e: React.PointerEvent<HTMLDivElement>) => {
+        if (causticRafRef.current !== null) {
+          window.cancelAnimationFrame(causticRafRef.current);
+          causticRafRef.current = null;
+        }
+        pendingCausticRef.current = null;
         if (enableCaustic && innerRef.current) {
           innerRef.current.style.setProperty('--caustic-opacity', '0');
           innerRef.current.style.setProperty('--rim-angle', '145deg');
@@ -241,6 +279,7 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
             ? ({ '--lg-filter-url': `url(#${filterId})` } as React.CSSProperties)
             : {}),
         }}
+        onPointerEnter={handlePointerEnter}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         {...rest}
