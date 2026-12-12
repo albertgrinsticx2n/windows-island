@@ -112,8 +112,8 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
     const hasLiveOptical =
       enableRefraction &&
       desktopBridge.isElectron &&
-      ((optical.mode === 'live' && Boolean(optical.liveStream)) ||
-        (optical.mode === 'frozen' && Boolean(optical.frozenFrameUrl)));
+      optical.mode === 'region' &&
+      optical.hasBackdropImage;
 
     const renderNow = useCallback((uploadTexture: boolean) => {
       const renderer = rendererRef.current;
@@ -125,7 +125,7 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
       const opt = opticalRef.current;
       const cfg = drawConfigRef.current;
       const computed = window.getComputedStyle(node);
-      const parsedR = parseFloat(computed.borderTopLeftRadius) || (cfg.elevated ? 28 : 23);
+      const parsedR = parseFloat(computed.borderTopLeftRadius) || (cfg.elevated ? 30 : 24);
       const radius = Math.min(Math.min(rect.width, rect.height) * 0.5, parsedR);
       const dpr = Math.min(2, window.devicePixelRatio || 1);
 
@@ -135,12 +135,13 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
         height: rect.height,
         dpr,
         radius,
-        bevel: cfg.bevelWidth ?? (cfg.elevated ? 25 : 21),
-        frost: cfg.frostRadius ?? (cfg.elevated ? 4.2 : 1.6),
-        originX: opt.winX - opt.screenX + rect.left,
-        originY: opt.winY - opt.screenY + rect.top,
-        screenWidth: opt.screenWidth,
-        screenHeight: opt.screenHeight,
+        bevel: cfg.bevelWidth ?? (cfg.elevated ? 28 : 24),
+        frost: cfg.frostRadius ?? (cfg.elevated ? 4.2 : 1.7),
+        // Region texture is captured 1:1 to exact Electron overlay window bounds!
+        originX: rect.left,
+        originY: rect.top,
+        texWidth: Math.max(1, opt.winWidth || window.innerWidth),
+        texHeight: Math.max(1, opt.winHeight || window.innerHeight),
         mouseX: pointerRef.current.x,
         mouseY: pointerRef.current.y,
         mouseActive: cfg.enableCaustic ? pointerRef.current.active : 0,

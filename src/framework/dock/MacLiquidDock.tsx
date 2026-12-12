@@ -29,9 +29,9 @@ import { useWeatherStore } from '../../plugins/weather';
 import { AppIconTile } from './PinnedAppPickerSheet';
 import { pinnedAppsStore, usePinnedDockApps } from './pinnedAppsStore';
 
-const BASE_ICON_PX = 28;
-const MAX_ICON_PX = 35;
-const MAG_RADIUS_PX = 76;
+const BASE_ICON_PX = 42;
+const MAX_ICON_PX = 50;
+const MAG_RADIUS_PX = 104;
 
 export interface HoveredDockTip {
   id: string;
@@ -83,12 +83,12 @@ const CompactDockSlot: React.FC<{
   const rawSize = useTransform(
     distance,
     [-MAG_RADIUS_PX, -MAG_RADIUS_PX * 0.5, 0, MAG_RADIUS_PX * 0.5, MAG_RADIUS_PX],
-    [BASE_ICON_PX, 31, MAX_ICON_PX, 31, BASE_ICON_PX]
+    [BASE_ICON_PX, 46, MAX_ICON_PX, 46, BASE_ICON_PX]
   );
   const rawLift = useTransform(
     distance,
     [-MAG_RADIUS_PX, -MAG_RADIUS_PX * 0.5, 0, MAG_RADIUS_PX * 0.5, MAG_RADIUS_PX],
-    placement === 'bottom' ? [0, -0.8, -1.8, -0.8, 0] : [0, 0.8, 1.8, 0.8, 0]
+    placement === 'bottom' ? [0, -0.8, -1.6, -0.8, 0] : [0, 0.8, 1.6, 0.8, 0]
   );
 
   const size = useSpring(rawSize, { mass: 0.14, stiffness: 380, damping: 25 });
@@ -143,10 +143,10 @@ const CompactDockSlot: React.FC<{
         style={{
           width: '100%',
           height: '100%',
-          borderRadius: 8,
-          background: 'rgba(255, 255, 255, 0.11)',
-          border: '1px solid rgba(255, 255, 255, 0.22)',
-          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.30)',
+          borderRadius: 11,
+          background: 'rgba(255, 255, 255, 0.12)',
+          border: '1px solid rgba(255, 255, 255, 0.24)',
+          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 2px 6px rgba(0, 0, 0, 0.18)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -160,14 +160,14 @@ const CompactDockSlot: React.FC<{
         <span
           style={{
             position: 'absolute',
-            bottom: -4,
+            bottom: -5,
             left: '50%',
             transform: 'translateX(-50%)',
-            width: runningState === 'active' ? 9 : 4,
-            height: 2.5,
+            width: runningState === 'active' ? 11 : 5,
+            height: 3,
             borderRadius: 999,
-            background: runningState === 'active' ? '#38bdf8' : 'rgba(255, 255, 255, 0.86)',
-            boxShadow: runningState === 'active' ? '0 0 6px rgba(56, 189, 248, 0.9)' : 'none',
+            background: runningState === 'active' ? '#38bdf8' : 'rgba(255, 255, 255, 0.88)',
+            boxShadow: runningState === 'active' ? '0 0 6px rgba(56, 189, 248, 0.92)' : 'none',
             pointerEvents: 'none',
           }}
         />
@@ -296,12 +296,12 @@ export const TopIslandDockRow: React.FC<{
     <div
       style={{
         width: '100%',
-        height: 46,
-        padding: '0 10px 0 13px',
+        height: 60,
+        padding: '0 14px 0 16px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: 8,
+        gap: 11,
       }}
     >
       {/* Zone 1: Original Glanceable Live Module Telemetry (click to bloom downward into full Island) */}
@@ -318,8 +318,8 @@ export const TopIslandDockRow: React.FC<{
           }
         }}
         style={{
-          flex: '1 1 176px',
-          minWidth: 152,
+          flex: '1 1 210px',
+          minWidth: 180,
           height: '100%',
           display: 'flex',
           alignItems: 'center',
@@ -332,7 +332,7 @@ export const TopIslandDockRow: React.FC<{
         </div>
       </div>
 
-      {/* Zone 2: Integrated Compact macOS-Style Quick-Launch Software Dock Strip */}
+      {/* Zone 2: Integrated Ergonomic macOS-Style Quick-Launch Software Dock Strip */}
       <div
         onPointerMove={(e) => dockMouseX.set(e.clientX)}
         onPointerLeave={() => {
@@ -343,12 +343,12 @@ export const TopIslandDockRow: React.FC<{
         style={{
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 5,
-          paddingLeft: 9,
-          paddingRight: 9,
+          gap: 7,
+          paddingLeft: 12,
+          paddingRight: 12,
           borderLeft: '1px solid var(--divider)',
           borderRight: '1px solid var(--divider)',
-          height: 32,
+          height: 44,
           flexShrink: 0,
         }}
       >
@@ -386,7 +386,7 @@ export const TopIslandDockRow: React.FC<{
               }}
               onContextMenu={(e) => openPinnedContextMenu(e, app, idx, runningWin)}
             >
-              <AppIconTile name={app.name} iconDataUrl={app.iconDataUrl} size={20} />
+              <AppIconTile name={app.name} iconDataUrl={app.iconDataUrl} size={28} />
             </CompactDockSlot>
           );
         })}
@@ -395,7 +395,7 @@ export const TopIslandDockRow: React.FC<{
         <motion.button
           type="button"
           aria-label="添加快捷软件到灵动岛"
-          whileHover={{ scale: 1.14 }}
+          whileHover={{ scale: 1.1 }}
           whileTap={{ scale: 0.9 }}
           onMouseEnter={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -411,12 +411,12 @@ export const TopIslandDockRow: React.FC<{
             onOpenPinnedPicker();
           }}
           style={{
-            width: 24,
-            height: 24,
+            width: 36,
+            height: 36,
             padding: 0,
-            borderRadius: 999,
-            border: '1px dashed rgba(255, 255, 255, 0.30)',
-            background: 'rgba(255, 255, 255, 0.08)',
+            borderRadius: 11,
+            border: '1px dashed rgba(255, 255, 255, 0.34)',
+            background: 'rgba(255, 255, 255, 0.09)',
             color: 'var(--text-secondary)',
             display: 'flex',
             alignItems: 'center',
@@ -426,7 +426,7 @@ export const TopIslandDockRow: React.FC<{
             marginLeft: 1,
           }}
         >
-          <Plus size={12.5} />
+          <Plus size={16} />
         </motion.button>
       </div>
 
@@ -435,14 +435,14 @@ export const TopIslandDockRow: React.FC<{
         style={{
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 8,
           flexShrink: 0,
         }}
       >
         <button
           type="button"
           className="glass-icon-btn"
-          style={{ width: 26, height: 26 }}
+          style={{ width: 34, height: 34 }}
           title="聚合搜索软件 / 文件夹 / 文件 (Alt+Space)"
           onClick={(e) => {
             e.stopPropagation();
@@ -450,7 +450,7 @@ export const TopIslandDockRow: React.FC<{
             pluginCtx.expand();
           }}
         >
-          <Search size={12.5} />
+          <Search size={15} />
         </button>
 
         <button
@@ -460,11 +460,11 @@ export const TopIslandDockRow: React.FC<{
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 6,
+            gap: 7,
             background: 'transparent',
             border: 'none',
-            padding: '4px 4px',
-            borderRadius: 10,
+            padding: '5px 5px',
+            borderRadius: 11,
             color: 'var(--text-primary)',
             cursor: 'pointer',
           }}
@@ -475,20 +475,20 @@ export const TopIslandDockRow: React.FC<{
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 3,
-                fontSize: 11.5,
+                gap: 4,
+                fontSize: 13,
                 fontWeight: 600,
                 color: 'var(--text-secondary)',
               }}
             >
-              <CloudSun size={12.5} color="#38bdf8" />
+              <CloudSun size={14.5} color="#38bdf8" />
               <span>{tempRounded}°</span>
             </span>
           )}
           <span
             className="tabular-nums"
             style={{
-              fontSize: 12.5,
+              fontSize: 14,
               fontWeight: 700,
               letterSpacing: '-0.01em',
               color: 'var(--text-primary)',

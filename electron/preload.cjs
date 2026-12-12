@@ -164,6 +164,10 @@ contextBridge.exposeInMainWorld('islandBridge', {
     return ipcRenderer.invoke('island:set-content-protection', Boolean(enabled));
   },
 
+  captureBackdropRegion(force) {
+    return ipcRenderer.invoke('island:capture-backdrop-region', { force: Boolean(force) });
+  },
+
   onWindowBounds(listener) {
     const handler = (_event, bounds) => listener(bounds);
     ipcRenderer.on('island:window-bounds', handler);

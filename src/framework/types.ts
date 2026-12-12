@@ -339,6 +339,19 @@ export interface WallpaperBackdropInfo {
   winHeight: number;
 }
 
+export interface BackdropRegionCapture {
+  changed?: boolean;
+  skipped?: boolean;
+  hash?: string;
+  width?: number;
+  height?: number;
+  dataUrl?: string;
+  winX?: number;
+  winY?: number;
+  winWidth?: number;
+  winHeight?: number;
+}
+
 export interface WindowBoundsInfo {
   x: number;
   y: number;
@@ -412,6 +425,7 @@ export interface ElectronIslandBridge {
   getWallpaperBackdrop: () => Promise<WallpaperBackdropInfo | null>;
   getWindowBounds: () => Promise<WindowBoundsInfo | null>;
   setContentProtection: (enabled: boolean) => Promise<boolean>;
+  captureBackdropRegion: (force?: boolean) => Promise<BackdropRegionCapture | null>;
   onWindowBounds: (listener: (bounds: WindowBoundsInfo) => void) => () => void;
 
   // Aggregated Universal Search (Apps + Folders + Files + SystemIndex)

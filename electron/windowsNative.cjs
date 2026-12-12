@@ -712,6 +712,34 @@ async function queryWindowsSystemIndex(query, limit = 18) {
   return res.ok && Array.isArray(res.data) ? res.data : [];
 }
 
+async function checkBackdropDirty(x, y, w, h) {
+  if (!IS_WIN || w < 16 || h < 16) return { dirty: false, skipped: false };
+  const res = await callWorker(
+    'check_backdrop_dirty',
+    { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) },
+    800
+  );
+  return res.ok && res.data && typeof res.data === 'object' ? res.data : { dirty: false, skipped: false };
+}
+
+async function captureScreenRegion(x, y, w, h, outW, outH, prevHash = '') {
+  if (!IS_WIN || w < 16 || h < 16) return { changed: false };
+  const res = await callWorker(
+    'capture_region',
+    {
+      x: Math.round(x),
+      y: Math.round(y),
+      w: Math.round(w),
+      h: Math.round(h),
+      outW: Math.round(outW || w),
+      outH: Math.round(outH || h),
+      prevHash: String(prevHash || ''),
+    },
+    1800
+  );
+  return res.ok && res.data && typeof res.data === 'object' ? res.data : { changed: false };
+}
+
 function getWallpaperBackdrop() {
   return null;
 }
@@ -741,6 +769,8 @@ module.exports = {
   getMediaSession,
   sendMediaControl,
   getActiveDownloads,
+  checkBackdropDirty,
+  captureScreenRegion,
   getWallpaperBackdrop,
   getStartApps,
   extractIconsForPaths,

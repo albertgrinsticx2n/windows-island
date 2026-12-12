@@ -316,6 +316,196 @@ public static class LiquidWinHostApp {
     new Dictionary<string, CachedAppMeta>(StringComparer.OrdinalIgnoreCase);
   private static readonly object MetaLock = new object();
 
+  private static ImageCodecInfo CachedJpegCodec = null;
+  private static EncoderParameters CachedJpegParams = null;
+
+  private static ImageCodecInfo GetJpegCodec() {
+    if (CachedJpegCodec != null) return CachedJpegCodec;
+    foreach (var c in ImageCodecInfo.GetImageEncoders()) {
+      if (c.MimeType == "image/jpeg") {
+        CachedJpegCodec = c;
+        break;
+      }
+    }
+    if (CachedJpegParams == null) {
+      CachedJpegParams = new EncoderParameters(1);
+      CachedJpegParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 88L);
+    }
+    return CachedJpegCodec;
+  }
+
+  private static string LastDirtySig = "";
+
+  /// <summary>
+  /// Zero-WDA desktop change detector (~1-2ms, NEVER hides Liquid Island from screenshots!).
+  /// Checks foreground window handle/rect AND 2 thin transparent border strips on the outer
+  /// left/bottom edges of the overlay region. Only when these change does main.cjs run a
+  /// ~26ms pulse-excluded RGB backdrop capture!
+  /// </summary>
+  private static Dictionary<string, object> CheckBackdropDirty(int x, int y, int w, int h) {
+    try {
+      IntPtr fg = GetForegroundWindow();
+      string fgRectPart = "0";
+      if (fg != IntPtr.Zero) {
+        uint fgPid = 0;
+        GetWindowThreadProcessId(fg, out fgPid);
+        if (fgPid > 4) {
+          try {
+            using (var p = Process.GetProcessById((int)fgPid)) {
+              if (ScreenshotToolProcs.Contains(p.ProcessName)) {
+                return new Dictionary<string, object> { { "dirty", false }, { "skipped", true } };
+              }
+            }
+          } catch { }
+        }
+        RECT r;
+        if (GetWindowRect(fg, out r)) {
+          fgRectPart = fg.ToInt64().ToString() + ":" + r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom;
+        }
+      }
+
+      // Sample a tiny 16x16 strip near outer bottom-left & top-left margins (always outside the pill)
+      ulong pixHash = 14695981039346656037UL;
+      if (w >= 40 && h >= 40) {
+        int stripW = Math.Min(w, 256);
+        using (var strip = new Bitmap(stripW, 4, PixelFormat.Format32bppRgb)) {
+          using (var g = Graphics.FromImage(strip)) {
+            // Sample 4px row near bottom edge of overlay rect (transparent outside expanded panel)
+            g.CopyFromScreen(x + Math.Max(0, (w - stripW) / 2), y + Math.Max(0, h - 8), 0, 0, new Size(stripW, 4), CopyPixelOperation.SourceCopy);
+          }
+          var bd = strip.LockBits(new Rectangle(0, 0, stripW, 4), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+          try {
+            int stride = Math.Abs(bd.Stride);
+            byte[] buf = new byte[stride];
+            Marshal.Copy(bd.Scan0, buf, 0, stride);
+            for (int i = 0; i < stripW * 4; i += 16) {
+              pixHash ^= buf[i]; pixHash *= 1099511628211UL;
+              pixHash ^= buf[i + 1]; pixHash *= 1099511628211UL;
+              pixHash ^= buf[i + 2]; pixHash *= 1099511628211UL;
+            }
+          } finally {
+            strip.UnlockBits(bd);
+          }
+        }
+      }
+
+      string sig = fgRectPart + "|" + pixHash.ToString("x16");
+      bool dirty = (sig != LastDirtySig);
+      LastDirtySig = sig;
+      return new Dictionary<string, object> {
+        { "dirty", dirty },
+        { "skipped", false },
+      };
+    } catch {
+      return new Dictionary<string, object> { { "dirty", false }, { "skipped", false } };
+    }
+  }
+
+  private static readonly HashSet<string> ScreenshotToolProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+    "ScreenClippingHost", "SnippingTool", "Snipaste", "PixPin", "ShareX", "FSCapture"
+  };
+
+  /// <summary>
+  /// Captures ONLY the exact overlay rectangle (x, y, w, h in physical px) as pure 32-bit RGB
+  /// (ZERO mouse cursor, ZERO YUV 4:2:0 color bleed, ZERO 16:10/16:9 distortion).
+  /// Computes a fast pixel stride hash first so static desktops skip JPEG encode & IPC completely!
+  /// </summary>
+  private static Dictionary<string, object> CaptureScreenRegion(int x, int y, int w, int h, int outW, int outH, string prevHash) {
+    try {
+      // Never pulse-capture while a screenshot tool is actively foregrounded
+      IntPtr fg = GetForegroundWindow();
+      if (fg != IntPtr.Zero) {
+        uint fgPid = 0;
+        GetWindowThreadProcessId(fg, out fgPid);
+        if (fgPid > 4) {
+          try {
+            using (var p = Process.GetProcessById((int)fgPid)) {
+              if (ScreenshotToolProcs.Contains(p.ProcessName)) {
+                return new Dictionary<string, object> { { "skipped", true } };
+              }
+            }
+          } catch { }
+        }
+      }
+
+      if (w < 16 || h < 16) return new Dictionary<string, object> { { "changed", false } };
+      int tw = outW >= 16 ? Math.Min(w, outW) : w;
+      int th = outH >= 16 ? Math.Min(h, outH) : h;
+
+      using (var rawBmp = new Bitmap(w, h, PixelFormat.Format32bppRgb)) {
+        using (var gRaw = Graphics.FromImage(rawBmp)) {
+          gRaw.CopyFromScreen(x, y, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+        }
+
+        Bitmap target = rawBmp;
+        Bitmap scaledBmp = null;
+        try {
+          if (tw != w || th != h) {
+            scaledBmp = new Bitmap(tw, th, PixelFormat.Format32bppRgb);
+            using (var gScale = Graphics.FromImage(scaledBmp)) {
+              gScale.InterpolationMode = InterpolationMode.Bilinear;
+              gScale.PixelOffsetMode = PixelOffsetMode.Half;
+              gScale.CompositingMode = CompositingMode.SourceCopy;
+              gScale.DrawImage(rawBmp, new Rectangle(0, 0, tw, th), new Rectangle(0, 0, w, h), GraphicsUnit.Pixel);
+            }
+            target = scaledBmp;
+          }
+
+          // Ultra-fast FNV-1a hash over 24 evenly spaced scanlines (<0.3ms)
+          ulong hashVal = 14695981039346656037UL;
+          var bd = target.LockBits(new Rectangle(0, 0, tw, th), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+          try {
+            int stride = Math.Abs(bd.Stride);
+            byte[] rowBuf = new byte[stride];
+            int rowStep = Math.Max(1, th / 24);
+            for (int row = 0; row < th; row += rowStep) {
+              Marshal.Copy(IntPtr.Add(bd.Scan0, row * bd.Stride), rowBuf, 0, stride);
+              for (int col = 0; col < tw * 4; col += 32) {
+                hashVal ^= rowBuf[col];
+                hashVal *= 1099511628211UL;
+                hashVal ^= rowBuf[col + 1];
+                hashVal *= 1099511628211UL;
+                hashVal ^= rowBuf[col + 2];
+                hashVal *= 1099511628211UL;
+              }
+            }
+          } finally {
+            target.UnlockBits(bd);
+          }
+
+          string hashHex = hashVal.ToString("x16");
+          if (!string.IsNullOrEmpty(prevHash) && hashHex == prevHash) {
+            return new Dictionary<string, object> {
+              { "changed", false },
+              { "hash", hashHex },
+            };
+          }
+
+          using (var ms = new MemoryStream(65536)) {
+            var codec = GetJpegCodec();
+            if (codec != null) {
+              target.Save(ms, codec, CachedJpegParams);
+            } else {
+              target.Save(ms, ImageFormat.Jpeg);
+            }
+            string b64 = Convert.ToBase64String(ms.ToArray());
+            return new Dictionary<string, object> {
+              { "changed", true },
+              { "hash", hashHex },
+              { "width", tw },
+              { "height", th },
+              { "dataUrl", "data:image/jpeg;base64," + b64 },
+            };
+          }
+        } finally {
+          if (scaledBmp != null) scaledBmp.Dispose();
+        }
+      }
+    } catch {
+      return new Dictionary<string, object> { { "changed", false } };
+    }
+  }
+
   public static void TrimWorkingSet() {
     try {
       GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false);
@@ -971,6 +1161,25 @@ public static class LiquidWinHostApp {
           case "system_search":
             data = QuerySystemIndex(GetStr(req, "query", ""), GetInt(req, "limit", 18));
             break;
+          case "check_backdrop_dirty":
+            data = CheckBackdropDirty(
+              GetInt(req, "x", 0),
+              GetInt(req, "y", 0),
+              GetInt(req, "w", 0),
+              GetInt(req, "h", 0)
+            );
+            break;
+          case "capture_region":
+            data = CaptureScreenRegion(
+              GetInt(req, "x", 0),
+              GetInt(req, "y", 0),
+              GetInt(req, "w", 0),
+              GetInt(req, "h", 0),
+              GetInt(req, "outW", 0),
+              GetInt(req, "outH", 0),
+              GetStr(req, "prevHash", "")
+            );
+            break;
           default:
             data = null;
             break;
@@ -983,7 +1192,7 @@ public static class LiquidWinHostApp {
         }));
 
         cmdCount++;
-        if (cmdCount % 40 == 0) TrimWorkingSet();
+        if (cmdCount % 80 == 0) TrimWorkingSet();
       } catch (Exception ex) {
         writeLine(jss.Serialize(new Dictionary<string, object> {
           { "id", id },

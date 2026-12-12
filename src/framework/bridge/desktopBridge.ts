@@ -437,6 +437,13 @@ export const desktopBridge: ElectronIslandBridge = {
     return false;
   },
 
+  async captureBackdropRegion(force = false) {
+    if (window.islandBridge?.captureBackdropRegion) {
+      return window.islandBridge.captureBackdropRegion(Boolean(force));
+    }
+    return null;
+  },
+
   onWindowBounds(listener) {
     if (window.islandBridge?.onWindowBounds) {
       return window.islandBridge.onWindowBounds(listener);

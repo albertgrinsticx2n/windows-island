@@ -30,7 +30,7 @@ import {
 import { desktopBridge } from '../bridge/desktopBridge';
 import { useIsland } from '../IslandProvider';
 import { useLiveActivities } from '../LiveActivityBus';
-import { desktopBackdropStore, useDesktopOpticalBackdrop } from '../optical/desktopBackdropStore';
+import { desktopBackdropStore } from '../optical/desktopBackdropStore';
 import { usePinnedDockApps } from '../dock/pinnedAppsStore';
 import { PinnedAppPickerSheet } from '../dock/PinnedAppPickerSheet';
 import { TopIslandDockRow, type HoveredDockTip } from '../dock/MacLiquidDock';
@@ -342,7 +342,6 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
   const { now, stats, nativeTaskbarHidden, store: desktopStore } = useDesktopSystem();
   const { activeCity, weather } = useWeatherStore();
   const lyricsSnap = useLyricsStore();
-  const opticalBackdrop = useDesktopOpticalBackdrop();
   const pinnedApps = usePinnedDockApps();
 
   // Fetch running window state ONCE on boot (ZERO continuous background polling while idle!)
@@ -396,10 +395,10 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
       );
       if (measured > 0) {
         const usableViewportH = desktopBridge.isElectron
-          ? Math.max(window.innerHeight, 580)
+          ? Math.max(window.innerHeight, 620)
           : window.innerHeight;
-        const maxH = Math.max(280, Math.min(542, usableViewportH - 36));
-        setExpandedHeight(Math.min(Math.max(measured, 220), maxH));
+        const maxH = Math.max(300, Math.min(576, usableViewportH - 36));
+        setExpandedHeight(Math.min(Math.max(measured, 240), maxH));
       }
     };
 
@@ -417,13 +416,13 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
 
   if (!activePlugin) return null;
 
-  const maxCollapsedW = showSatellite ? 736 : 788;
-  const restingBarW = Math.min(maxCollapsedW, Math.max(464, 412 + pinnedApps.length * 33));
-  const expandedW = Math.max(activePlugin.expandedWidth ?? 568, 600);
-  const targetExpandedH = activeSheet ? Math.max(expandedHeight, 448) : expandedHeight;
+  const maxCollapsedW = showSatellite ? 920 : 980;
+  const restingBarW = Math.min(maxCollapsedW, Math.max(540, 480 + pinnedApps.length * 49));
+  const expandedW = Math.max(activePlugin.expandedWidth ?? 600, Math.min(740, Math.max(660, restingBarW)));
+  const targetExpandedH = activeSheet ? Math.max(expandedHeight, 468) : expandedHeight;
   const targetW = mode === 'expanded' ? expandedW : restingBarW;
-  const targetH = mode === 'expanded' ? targetExpandedH : 46;
-  const targetRadius = mode === 'expanded' ? 28 : 23;
+  const targetH = mode === 'expanded' ? targetExpandedH : 60;
+  const targetRadius = mode === 'expanded' ? 30 : 24;
 
   const openPinnedAppPicker = () => {
     pluginCtx.openSheet({
@@ -569,24 +568,17 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
     if (desktopBridge.isElectron) {
       items.push(
         {
-          id: 'screenshot-mode',
-          label:
-            opticalBackdrop.screenshotCountdownSec > 0
-              ? `截图模式中 (${opticalBackdrop.screenshotCountdownSec}s) · 恢复实时玻璃`
-              : '截图模式（定格当前实时玻璃 12 秒）',
+          id: 'refresh-glass-backdrop',
+          label: '立即刷新实时液态玻璃背景（已原生支持直接截屏）',
           icon: <Camera size={13} color="#34d399" />,
           dividerBefore: true,
           onSelect: () => {
-            if (opticalBackdrop.screenshotCountdownSec > 0) {
-              void desktopBackdropStore.startLiveCapture();
-            } else {
-              void desktopBackdropStore.enterScreenshotMode(12);
-              pluginCtx.pushToast({
-                title: '已开启 12 秒截图模式',
-                subtitle: '当前实时玻璃已定格，可用 Win+Shift+S 完整截屏',
-                accentColor: '#34d399',
-              });
-            }
+            void desktopBackdropStore.captureOnce(true);
+            pluginCtx.pushToast({
+              title: '已刷新实时液态玻璃背景',
+              subtitle: 'Win+Shift+S / QQ / 微信截屏可直接保留灵动岛',
+              accentColor: '#34d399',
+            });
           },
         },
         {
@@ -643,7 +635,7 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
             style={{
               position: 'fixed',
               left: hoveredDockTip.centerX,
-              ...(placement === 'bottom' ? { bottom: 62 } : { top: 62 }),
+              ...(placement === 'bottom' ? { bottom: 78 } : { top: 78 }),
               transform: 'translateX(-50%)',
               zIndex: 25,
               pointerEvents: 'none',
@@ -722,8 +714,8 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
         >
           <LiquidGlassSurface
             elevated={mode === 'expanded'}
-            bevelWidth={mode === 'expanded' ? 25 : 21}
-            frostRadius={mode === 'expanded' ? 4.4 : 1.6}
+            bevelWidth={mode === 'expanded' ? 28 : 24}
+            frostRadius={mode === 'expanded' ? 4.2 : 1.7}
             accentColor={activePlugin.accentColor}
             morphKey={`${mode}-${activePlugin.id}-${currentDetail?.id ?? ''}`}
             style={{
@@ -739,7 +731,7 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.14 }}
-                style={{ width: '100%', height: 46 }}
+                style={{ width: '100%', height: 60 }}
               >
                 <TopIslandDockRow
                   placement={placement}
@@ -936,7 +928,7 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                 <div
                   className="glass-scroll"
                   style={{
-                    maxHeight: 452,
+                    maxHeight: 484,
                     padding: '12px 15px 12px',
                     position: 'relative',
                   }}
@@ -1241,8 +1233,8 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                 pluginCtx.expand();
               }}
               style={{
-                width: 46,
-                height: 46,
+                width: 54,
+                height: 54,
                 padding: 0,
                 border: 'none',
                 borderRadius: 999,
@@ -1278,7 +1270,7 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                   <ActivityProgressRing
                     percent={primaryActivity.progress}
                     color={primaryActivity.accentColor}
-                    size={30}
+                    size={36}
                     strokeWidth={2.5}
                     paused={primaryActivity.paused}
                   />
@@ -1289,7 +1281,7 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                       color: primaryActivity.accentColor,
                     }}
                   >
-                    <ActivityKindIcon kind={primaryActivity.kind} size={13} />
+                    <ActivityKindIcon kind={primaryActivity.kind} size={14} />
                   </span>
                 </div>
               </LiquidGlassSurface>

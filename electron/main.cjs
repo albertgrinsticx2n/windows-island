@@ -32,6 +32,8 @@ let webhookServer = null;
 let gameGuardTimer = null;
 let hiddenForGame = false;
 let capturePausedForGame = false;
+let backdropCaptureInFlight = false;
+let lastBackdropHash = '';
 
 function getDataDir() {
   const dir = path.join(app.getPath('userData'), 'liquid-island-data');
@@ -122,9 +124,9 @@ function computeOverlayBounds(state = currentLayoutState) {
   const maxSafeW = Math.max(460, width - 24);
   const maxSafeH = Math.max(360, height - 8);
 
-  // Lean rock-steady pre-allocated HWND centered at top (860x580 -> 29% less VRAM, 0 setBounds on click!)
-  let winWidth = Math.min(860, maxSafeW);
-  let winHeight = Math.min(580, maxSafeH);
+  // Spacious steady pre-allocated HWND centered at top (1060x620 -> comfortable macOS Dock size, 0 setBounds on click!)
+  let winWidth = Math.min(1060, maxSafeW);
+  let winHeight = Math.min(620, maxSafeH);
 
   if (state.needsFullHeight) {
     winWidth = Math.min(980, maxSafeW);
@@ -599,6 +601,102 @@ ipcMain.handle('island:set-content-protection', (_event, enabled) => {
     }
   }
   return false;
+});
+
+ipcMain.handle('island:capture-backdrop-region', async (_event, { force = false } = {}) => {
+  if (
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    !mainWindow.isVisible() ||
+    capturePausedForGame ||
+    hiddenForGame ||
+    backdropCaptureInFlight
+  ) {
+    return { skipped: true };
+  }
+
+  backdropCaptureInFlight = true;
+  try {
+    const primary = screen.getPrimaryDisplay();
+    const scale = primary.scaleFactor || 1;
+    const b = mainWindow.getBounds();
+    const phys =
+      typeof screen.dipToScreenRect === 'function'
+        ? screen.dipToScreenRect(mainWindow, b)
+        : {
+            x: Math.round(b.x * scale),
+            y: Math.round(b.y * scale),
+            width: Math.round(b.width * scale),
+            height: Math.round(b.height * scale),
+          };
+    const outScale = Math.min(1, 960 / Math.max(1, b.width));
+    const outW = Math.max(16, Math.round(b.width * outScale));
+    const outH = Math.max(16, Math.round(b.height * outScale));
+
+    // Zero-WDA fast change check first: when desktop behind the island hasn't changed,
+    // NEVER pulse setContentProtection(true) -> 100.0% screenshot visibility on Win+Shift+S / QQ / WeChat!
+    if (!force && lastBackdropHash) {
+      const check = await windowsNative.checkBackdropDirty(
+        phys.x,
+        phys.y,
+        Math.max(16, phys.width),
+        Math.max(16, phys.height)
+      );
+      if (check?.skipped) {
+        return { skipped: true };
+      }
+      if (!check?.dirty) {
+        return {
+          changed: false,
+          winX: b.x,
+          winY: b.y,
+          winWidth: b.width,
+          winHeight: b.height,
+        };
+      }
+    }
+
+    // Only pulse WDA_EXCLUDEFROMCAPTURE for ~28ms when desktop behind the glass ACTUALLY changed!
+    mainWindow.setContentProtection(true);
+    await new Promise((r) => setTimeout(r, 28));
+
+    if (!mainWindow || mainWindow.isDestroyed() || capturePausedForGame || hiddenForGame) {
+      return { skipped: true };
+    }
+
+    const res = await windowsNative.captureScreenRegion(
+      phys.x,
+      phys.y,
+      Math.max(16, phys.width),
+      Math.max(16, phys.height),
+      outW,
+      outH,
+      force ? '' : lastBackdropHash
+    );
+
+    if (res && res.hash) {
+      lastBackdropHash = res.hash;
+    }
+
+    return {
+      ...(res || { changed: false }),
+      winX: b.x,
+      winY: b.y,
+      winWidth: b.width,
+      winHeight: b.height,
+    };
+  } catch {
+    return { changed: false };
+  } finally {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        mainWindow.setContentProtection(false);
+      } catch {
+        // Ignore
+      }
+    }
+    backdropCaptureInFlight = false;
+  }
 });
 
 ipcMain.handle('island:search-query', (_event, { query, category }) => {
