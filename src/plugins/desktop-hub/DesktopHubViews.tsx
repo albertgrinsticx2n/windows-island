@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { desktopBridge } from '../../framework/bridge/desktopBridge';
+import { pinnedAppsStore } from '../../framework/dock/pinnedAppsStore';
 import { SPRING_SNAPPY } from '../../framework/motion/springs';
 import type {
   ContextMenuItem,
@@ -627,6 +628,37 @@ export const DesktopHubExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({
           active: win.isTopMost,
           onSelect: () => void store.runWindowAction(win.id, 'toggle_topmost'),
         },
+        ...(win.exePath
+          ? [
+              {
+                id: 'win-pin-dock',
+                label: pinnedAppsStore.isPinned({ path: win.exePath, name: friendly })
+                  ? '从顶部岛取消固定'
+                  : '固定到顶部灵动岛',
+                icon: <Pin size={13} color="#34d399" />,
+                active: pinnedAppsStore.isPinned({ path: win.exePath, name: friendly }),
+                onSelect: async () => {
+                  const target = { path: win.exePath!, name: friendly };
+                  if (pinnedAppsStore.isPinned(target)) {
+                    await pinnedAppsStore.unpinByTarget(target);
+                    ctx.pushToast({ title: `已取消固定 ${friendly}`, accentColor: '#94a3b8' });
+                  } else {
+                    const res = await pinnedAppsStore.pinApp({
+                      name: friendly,
+                      path: win.exePath!,
+                      processHint: win.processName,
+                      iconPath: win.exePath!,
+                      iconDataUrl: win.iconDataUrl,
+                    });
+                    ctx.pushToast({
+                      title: res.ok ? `已固定 ${friendly} 到顶部灵动岛` : '顶部岛快捷方式已达上限 (10)',
+                      accentColor: res.ok ? '#34d399' : '#f59e0b',
+                    });
+                  }
+                },
+              },
+            ]
+          : []),
         {
           id: 'win-close',
           label: '安全关闭窗口',

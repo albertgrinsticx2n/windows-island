@@ -86,11 +86,11 @@ class QuotaStore {
 
   private startLivePolling() {
     if (this.telemetryTimer !== null) return;
-    // Refresh incremental mtime-cached Antigravity & Codex logs every 45 seconds
+    // Calm 2-minute background sync (avoids frequent CLI/disk wakeups; manual refresh is instant)
     this.telemetryTimer = window.setInterval(() => {
       void this.syncAntigravityLocal();
       void this.syncCodexLocal();
-    }, 45000);
+    }, 120000);
   }
 
   /**

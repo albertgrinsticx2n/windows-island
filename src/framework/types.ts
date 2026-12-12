@@ -12,6 +12,7 @@ export interface RunningWindowInfo {
   title: string;
   processName: string;
   displayName?: string;
+  exePath?: string;
   iconDataUrl?: string;
   isActive?: boolean;
   isMinimized?: boolean;
@@ -32,6 +33,7 @@ export interface TopProcessInfo {
   pid: number;
   name: string;
   displayName?: string;
+  exePath?: string;
   iconDataUrl?: string;
   windowTitle: string;
   memoryMb: number;
@@ -297,6 +299,26 @@ export interface SearchResultItem {
   calcAnswer?: string;
 }
 
+export interface InstalledAppInfo {
+  id: string;
+  name: string;
+  path: string;
+  appId?: string;
+  subtitle: string;
+  iconPath?: string;
+  iconDataUrl?: string;
+}
+
+export interface PinnedDockApp {
+  id: string;
+  name: string;
+  /** File path (.lnk/.exe), built-in launcher alias (explorer/wt/msedge), or shell:AppsFolder path */
+  path: string;
+  appId?: string;
+  processHint?: string;
+  iconPath?: string;
+  iconDataUrl?: string;
+}
 export interface SearchQueryResponse {
   ok: boolean;
   elapsedMs: number;
@@ -383,6 +405,8 @@ export interface ElectronIslandBridge {
 
   // Aggregated Universal Search (Apps + Folders + Files + SystemIndex)
   searchEverything: (query: string, category?: SearchCategory) => Promise<SearchQueryResponse>;
+  listInstalledApps: (query?: string, limit?: number) => Promise<InstalledAppInfo[]>;
+  extractIconsForPaths: (paths: string[]) => Promise<Record<string, string>>;
   reindexSearch: () => Promise<boolean>;
   openSearchItem: (item: Pick<SearchResultItem, 'path' | 'appId'>) => Promise<boolean>;
   revealSearchItem: (filePath: string) => Promise<boolean>;

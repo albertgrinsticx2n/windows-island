@@ -156,6 +156,14 @@ contextBridge.exposeInMainWorld('islandBridge', {
     return ipcRenderer.invoke('island:search-query', { query, category });
   },
 
+  listInstalledApps(query, limit) {
+    return ipcRenderer.invoke('island:list-installed-apps', { query, limit });
+  },
+
+  extractIconsForPaths(paths) {
+    return ipcRenderer.invoke('island:extract-icons', paths);
+  },
+
   reindexSearch() {
     return ipcRenderer.invoke('island:search-reindex');
   },

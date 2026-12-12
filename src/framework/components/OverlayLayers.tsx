@@ -116,15 +116,16 @@ export const OverlayLayers: React.FC = () => {
             <motion.div
               key={toast.id}
               layout
-              initial={{ opacity: 0, y: -20, scale: 0.82, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -14, scale: 0.86, filter: 'blur(6px)' }}
+              initial={{ opacity: 0, y: -14, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.94 }}
               transition={SPRING_TOAST}
               data-island-interactive="true"
               style={{ pointerEvents: 'auto' }}
             >
               <LiquidGlassSurface
                 elevated
+                enableRefraction={false}
                 accentColor={toast.accentColor}
                 style={{
                   borderRadius: 999,
@@ -206,9 +207,9 @@ export const OverlayLayers: React.FC = () => {
               return (
                 <motion.div
                   key="context-menu"
-                  initial={{ opacity: 0, scale: 0.88, y: -8, filter: 'blur(8px)' }}
-                  animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, scale: 0.92, y: -5, filter: 'blur(6px)' }}
+                  initial={{ opacity: 0, scale: 0.94, y: contextMenu.anchor === 'pill-bottom' ? 10 : -10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: contextMenu.anchor === 'pill-bottom' ? 6 : -6 }}
                   transition={SPRING_POPOVER}
                   style={{
                     position: 'fixed',
@@ -222,6 +223,7 @@ export const OverlayLayers: React.FC = () => {
                 >
                   <LiquidGlassSurface
                     elevated
+                    enableRefraction={false}
                     style={{
                       borderRadius: 18,
                       padding: 6,
@@ -324,9 +326,9 @@ export const OverlayLayers: React.FC = () => {
               return (
                 <motion.div
                   key={activePopover.id}
-                  initial={{ opacity: 0, scale: 0.88, y: -8, filter: 'blur(7px)' }}
-                  animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, scale: 0.92, y: -4, filter: 'blur(5px)' }}
+                  initial={{ opacity: 0, scale: 0.94, y: -10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: -6 }}
                   transition={SPRING_POPOVER}
                   style={{
                     position: 'fixed',
@@ -337,6 +339,7 @@ export const OverlayLayers: React.FC = () => {
                 >
                   <LiquidGlassSurface
                     elevated
+                    enableRefraction={false}
                     style={{
                       borderRadius: 18,
                       padding: 10,
@@ -376,13 +379,13 @@ export const OverlayLayers: React.FC = () => {
             }}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.86, y: -12, filter: 'blur(8px)' }}
-              animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, scale: 0.9, y: -8, filter: 'blur(6px)' }}
+              initial={{ opacity: 0, scale: 0.94, y: -14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: -8 }}
               transition={SPRING_POPOVER}
               style={{ width: 320, maxWidth: '90vw' }}
             >
-              <LiquidGlassSurface elevated style={{ borderRadius: 24, padding: 18 }}>
+              <LiquidGlassSurface elevated enableRefraction={false} style={{ borderRadius: 24, padding: 18 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <div

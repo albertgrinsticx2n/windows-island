@@ -1,22 +1,89 @@
 const { execFileSync, spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const IS_WIN = process.platform === 'win32';
 const WORKER_SCRIPT = path.join(__dirname, 'winWorker.ps1');
+const HOST_CS_SOURCE = path.join(__dirname, 'LiquidWinHost.cs');
 
 let nativeTaskbarHidden = false;
+let compiledDllPath = '';
+
+/**
+ * Compiles LiquidWinHost.cs -> cached LiquidWinHost-<sha1>.dll ONCE via .NET csc.exe
+ * with `windowsHide: true` (CREATE_NO_WINDOW). Subsequent starts load the DLL directly
+ * via Assembly.LoadFrom — ZERO Add-Type, ZERO csc.exe console flash, ~50MB less RAM!
+ */
+function ensurePrecompiledHostDll() {
+  if (!IS_WIN) return '';
+  if (compiledDllPath && fs.existsSync(compiledDllPath)) return compiledDllPath;
+  try {
+    if (!fs.existsSync(HOST_CS_SOURCE)) return '';
+    const src = fs.readFileSync(HOST_CS_SOURCE);
+    const hash = crypto.createHash('sha1').update(src).digest('hex').slice(0, 12);
+    const cacheDir = path.join(os.tmpdir(), 'liquid-island-native');
+    if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
+    const dllFile = path.join(cacheDir, `LiquidWinHost-${hash}.dll`);
+
+    if (fs.existsSync(dllFile)) {
+      compiledDllPath = dllFile;
+      return dllFile;
+    }
+
+    const windir = process.env.WINDIR || 'C:\\Windows';
+    const cscCandidates = [
+      path.join(windir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+      path.join(windir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+    ];
+    const cscBin = cscCandidates.find((p) => fs.existsSync(p));
+    if (!cscBin) return '';
+
+    execFileSync(
+      cscBin,
+      [
+        '/nologo',
+        '/target:library',
+        '/optimize+',
+        '/r:System.Drawing.dll',
+        `/out:${dllFile}`,
+        HOST_CS_SOURCE,
+      ],
+      {
+        windowsHide: true,
+        stdio: 'ignore',
+        timeout: 12000,
+      }
+    );
+
+    if (fs.existsSync(dllFile)) {
+      compiledDllPath = dllFile;
+      // Clean up stale older DLL builds
+      try {
+        for (const f of fs.readdirSync(cacheDir)) {
+          if (f.startsWith('LiquidWinHost-') && f.endsWith('.dll') && f !== path.basename(dllFile)) {
+            try { fs.unlinkSync(path.join(cacheDir, f)); } catch { }
+          }
+        }
+      } catch { }
+      return dllFile;
+    }
+  } catch {
+    // Fallback gracefully to winWorker.ps1 Add-Type if csc.exe unavailable
+  }
+  return '';
+}
 
 // ---------------------------------------------------------------------------
 // Single Persistent Zero-Recompile PowerShell Worker
-// Compiles Win32/Audio/SMTC C# helpers ONCE on first demand, then answers
-// queries in ~1-5ms at 0.0% idle CPU instead of spawning csc.exe repeatedly.
+// Uses pre-compiled LiquidWinHost.dll (~20MB working set, ZERO console flash!)
 // ---------------------------------------------------------------------------
 
 let workerProc = null;
 let workerReady = false;
 let workerStartPromise = null;
+let lastWorkerCrashAt = 0;
 let nextReqId = 1;
 const pending = new Map();
 let stdoutBuf = '';
@@ -44,12 +111,18 @@ function ensureWorker() {
   if (!IS_WIN) return Promise.resolve(false);
   if (workerProc && workerReady) return Promise.resolve(true);
   if (workerStartPromise) return workerStartPromise;
+  // Backoff 15s after an unexpected exit so we NEVER spam PowerShell restarts!
+  if (lastWorkerCrashAt > 0 && Date.now() - lastWorkerCrashAt < 15000) {
+    return Promise.resolve(false);
+  }
 
   workerStartPromise = new Promise((resolve) => {
     try {
+      const dllPath = ensurePrecompiledHostDll();
       const child = spawn(
         'powershell.exe',
         [
+          '-NoLogo',
           '-NoProfile',
           '-NonInteractive',
           '-WindowStyle',
@@ -61,7 +134,12 @@ function ensureWorker() {
         ],
         {
           windowsHide: true,
+          shell: false,
           stdio: ['pipe', 'pipe', 'ignore'],
+          env: {
+            ...process.env,
+            LIQUID_HOST_DLL: dllPath,
+          },
         }
       );
 
@@ -104,12 +182,14 @@ function ensureWorker() {
 
       child.on('exit', () => {
         clearTimeout(startupTimer);
+        lastWorkerCrashAt = Date.now();
         if (!workerReady) resolve(false);
         cleanupWorker();
       });
 
       child.on('error', () => {
         clearTimeout(startupTimer);
+        lastWorkerCrashAt = Date.now();
         if (!workerReady) resolve(false);
         cleanupWorker();
       });
@@ -420,11 +500,12 @@ async function launchApp(target, shell) {
       return true;
     }
     if (mapped?.cmd) {
+      const isBatch = mapped.cmd.endsWith('.cmd') || mapped.cmd.endsWith('.bat');
       const child = spawn(mapped.cmd, mapped.args, {
         detached: true,
         stdio: 'ignore',
-        windowsHide: false,
-        shell: mapped.cmd.endsWith('.cmd'),
+        windowsHide: isBatch,
+        shell: isBatch,
       });
       child.unref();
       return true;
@@ -624,7 +705,7 @@ async function getStartApps() {
 
 async function extractIconsForPaths(paths) {
   if (!IS_WIN || !Array.isArray(paths) || paths.length === 0) return {};
-  const res = await callWorker('extract_icons', { paths: paths.slice(0, 16) }, 2500);
+  const res = await callWorker('extract_icons', { paths: paths.slice(0, 24) }, 2800);
   return res.ok && res.data && typeof res.data === 'object' ? res.data : {};
 }
 

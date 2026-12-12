@@ -16,12 +16,14 @@ import {
   Film,
   FolderOpen,
   Music,
+  Pin,
   RefreshCw,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import { desktopBridge } from '../../framework/bridge/desktopBridge';
+import { pinnedAppsStore, usePinnedDockApps } from '../../framework/dock/pinnedAppsStore';
 import { SPRING_SNAPPY } from '../../framework/motion/springs';
 import type {
   ContextMenuItem,
@@ -370,6 +372,38 @@ export const SpotlightPeekView: React.FC<{ ctx: IslandPluginContext }> = () => {
    ========================================================================== */
 export const SpotlightExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({ ctx }) => {
   const { windows, store: desktopStore } = useDesktopSystem();
+  usePinnedDockApps(); // Subscribe so Pin/Pinned badges react immediately
+
+  const handleTogglePinApp = useCallback(
+    async (item: SearchResultItem) => {
+      const target = { path: item.path, appId: item.appId, name: item.name };
+      if (pinnedAppsStore.isPinned(target)) {
+        await pinnedAppsStore.unpinByTarget(target);
+        ctx.pushToast({
+          title: `已从顶部岛取消固定 ${item.name}`,
+          accentColor: '#94a3b8',
+        });
+      } else {
+        const res = await pinnedAppsStore.pinApp({
+          name: item.name,
+          path: item.path,
+          appId: item.appId,
+          iconPath: item.path,
+          iconDataUrl: item.iconDataUrl,
+        });
+        ctx.pushToast({
+          title: res.ok
+            ? `已固定 ${item.name} 到顶部灵动岛`
+            : res.reason === 'limit-reached'
+              ? '顶部岛最多固定 10 个软件'
+              : `${item.name} 已在顶部岛中`,
+          accentColor: res.ok ? '#34d399' : '#f59e0b',
+          icon: <Pin size={13} color={res.ok ? '#34d399' : '#f59e0b'} />,
+        });
+      }
+    },
+    [ctx]
+  );
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<SearchCategory>('all');
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -556,6 +590,16 @@ export const SpotlightExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({ 
           onSelect: () => void handleActivate(item),
         },
       ];
+      if (item.kind === 'app') {
+        const already = pinnedAppsStore.isPinned({ path: item.path, appId: item.appId, name: item.name });
+        items.push({
+          id: 'pin-to-dock',
+          label: already ? '从顶部岛取消固定' : '固定到顶部灵动岛',
+          icon: <Pin size={13} color={already ? '#f87171' : '#34d399'} />,
+          active: already,
+          onSelect: () => void handleTogglePinApp(item),
+        });
+      }
       if (item.kind !== 'calc' && item.kind !== 'window' && item.path && !item.path.startsWith('shell:')) {
         items.push({
           id: 'reveal',
@@ -573,7 +617,7 @@ export const SpotlightExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({ 
       });
       ctx.openContextMenu({ x: e.clientX, y: e.clientY, anchor: 'cursor', items });
     },
-    [ctx, handleActivate, handleReveal, handleCopyPath]
+    [ctx, handleActivate, handleReveal, handleCopyPath, handleTogglePinApp]
   );
 
   const handleReindex = async () => {
@@ -888,6 +932,21 @@ export const SpotlightExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({ 
                   style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}
                   onClick={(e) => e.stopPropagation()}
                 >
+                  {item.kind === 'app' && (() => {
+                    const already = pinnedAppsStore.isPinned({ path: item.path, appId: item.appId, name: item.name });
+                    return (
+                      <button
+                        type="button"
+                        className="glass-icon-btn"
+                        data-active={already}
+                        style={{ width: 24, height: 24 }}
+                        title={already ? '从顶部岛取消固定' : '固定到顶部灵动岛快捷启动'}
+                        onClick={() => void handleTogglePinApp(item)}
+                      >
+                        <Pin size={11.5} color={already ? '#34d399' : '#38bdf8'} />
+                      </button>
+                    );
+                  })()}
                   {item.kind !== 'calc' && item.kind !== 'window' && item.path && !item.path.startsWith('shell:') && (
                     <button
                       type="button"

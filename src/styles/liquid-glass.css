@@ -8,7 +8,7 @@
      whatever live windows, text, video, or wallpaper sit behind the glass.
      ======================================================================== */
   --glass-bg: rgba(18, 18, 20, 0.34);
-  --glass-bg-elevated: rgba(20, 20, 22, 0.48);
+  --glass-bg-elevated: rgba(20, 20, 24, 0.84);
   --glass-tint-gradient: linear-gradient(
     164deg,
     rgba(255, 255, 255, 0.11) 0%,
@@ -60,7 +60,7 @@
      100% colorless white crystal (ZERO blue tint).
      ======================================================================== */
   --glass-bg: rgba(252, 252, 252, 0.42);
-  --glass-bg-elevated: rgba(254, 254, 254, 0.58);
+  --glass-bg-elevated: rgba(250, 250, 252, 0.88);
   --glass-tint-gradient: linear-gradient(
     162deg,
     rgba(255, 255, 255, 0.56) 0%,
@@ -111,7 +111,7 @@
      OPTIONAL PRISMATIC AURORA GLASS (Subtle Iridescent Rim Only)
      ======================================================================== */
   --glass-bg: rgba(18, 20, 28, 0.34);
-  --glass-bg-elevated: rgba(20, 22, 32, 0.48);
+  --glass-bg-elevated: rgba(20, 22, 32, 0.86);
   --glass-tint-gradient: linear-gradient(
     158deg,
     rgba(220, 240, 255, 0.14) 0%,
@@ -222,8 +222,8 @@ body,
 
 /* Browser-preview live DOM backdrop refraction */
 .liquid-glass-dom-refract {
-  backdrop-filter: var(--lg-filter-url) blur(10px) saturate(150%) brightness(1.04);
-  -webkit-backdrop-filter: var(--lg-filter-url) blur(10px) saturate(150%) brightness(1.04);
+  backdrop-filter: blur(14px) saturate(145%) brightness(1.04);
+  -webkit-backdrop-filter: blur(14px) saturate(145%) brightness(1.04);
 }
 
 /* Electron real-time live desktop optical texture clipped strictly to the pill */
@@ -239,10 +239,9 @@ body,
 
 .liquid-glass-optical-lens {
   position: absolute;
-  inset: -6px;
+  inset: -12px;
   overflow: hidden;
   pointer-events: none;
-  will-change: filter;
   transform: translateZ(0);
 }
 

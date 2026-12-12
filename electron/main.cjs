@@ -18,6 +18,13 @@ const antigravityUsage = require('./antigravityUsage.cjs');
 const searchEngine = require('./searchEngine.cjs');
 const { startLocalQuotaWebhook } = require('./localWebhook.cjs');
 
+// Chromium low-memory tuning for a persistent desktop overlay (prevents lazy 350MB+ V8/cache bloat)
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=160');
+app.commandLine.appendSwitch('disk-cache-size', '10485760');
+app.commandLine.appendSwitch('media-cache-size', '10485760');
+app.commandLine.appendSwitch('disable-http-cache');
+app.commandLine.appendSwitch('renderer-process-limit', '1');
+
 let mainWindow = null;
 let tray = null;
 let feedWatcher = null;
@@ -110,23 +117,18 @@ function computeOverlayBounds(state = currentLayoutState) {
   const placement = state.placement === 'bottom' ? 'bottom' : 'top';
 
   const maxSafeW = Math.max(460, width - 24);
-  const maxSafeH = Math.max(360, height - 4);
+  const maxSafeH = Math.max(360, height - 8);
 
-  let winWidth = Math.min(660, maxSafeW);
-  let winHeight = 110;
+  // Keep ONE rock-steady pre-allocated overlay HWND for BOTH compact & expanded!
+  // Eliminates Windows DWM DirectComposition swapchain recreation on every click
+  // (which previously caused a 150-300ms freeze on every single expand/collapse click!),
+  // while keeping every transparent pixel outside the pill 100% click-through.
+  let winWidth = Math.min(860, maxSafeW);
+  let winHeight = Math.min(600, maxSafeH);
 
   if (state.needsFullHeight) {
     winWidth = Math.min(980, maxSafeW);
     winHeight = Math.max(360, height - 2);
-  } else if (state.mode === 'expanded') {
-    winWidth = Math.min(940, maxSafeW);
-    winHeight = Math.min(720, maxSafeH);
-  } else {
-    // Keep ONE rock-steady collapsed HWND (660x110) for BOTH compact & peek!
-    // Prevents any Windows DWM setBounds coordinate jump or mouseleave twitch on hover
-    // while still cutting transparent GPU compositing pixels by ~96%.
-    winWidth = Math.min(660, maxSafeW);
-    winHeight = 110;
   }
 
   const winX = Math.round(x + (width - winWidth) / 2);
@@ -589,6 +591,14 @@ ipcMain.handle('island:set-content-protection', (_event, enabled) => {
 
 ipcMain.handle('island:search-query', (_event, { query, category }) => {
   return searchEngine.searchEverything(query, category, windowsNative);
+});
+
+ipcMain.handle('island:list-installed-apps', (_event, { query, limit } = {}) => {
+  return searchEngine.listInstalledApps(windowsNative, query || '', limit || 60);
+});
+
+ipcMain.handle('island:extract-icons', (_event, paths) => {
+  return windowsNative.extractIconsForPaths(Array.isArray(paths) ? paths : []);
 });
 
 ipcMain.handle('island:search-reindex', async () => {

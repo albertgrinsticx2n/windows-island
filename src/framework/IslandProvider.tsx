@@ -257,34 +257,20 @@ export const IslandProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
-  // Hover Peek Logic with human-friendly debounce & leave grace period
+  // Resting top island is now an expanded Quick-Launch Command Bar — stay rock-steady on hover (no jittery width jump!)
   const handlePillPointerEnter = useCallback(() => {
     if (leaveTimerRef.current !== null) {
       window.clearTimeout(leaveTimerRef.current);
       leaveTimerRef.current = null;
     }
-    if (mode === 'compact') {
-      if (enterTimerRef.current !== null) window.clearTimeout(enterTimerRef.current);
-      enterTimerRef.current = window.setTimeout(() => {
-        setMode((curr) => (curr === 'compact' ? 'peek' : curr));
-        enterTimerRef.current = null;
-      }, 95);
-    }
-  }, [mode]);
+  }, []);
 
   const handlePillPointerLeave = useCallback(() => {
     if (enterTimerRef.current !== null) {
       window.clearTimeout(enterTimerRef.current);
       enterTimerRef.current = null;
     }
-    if (mode === 'peek' && !contextMenu && !activePopover) {
-      if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = window.setTimeout(() => {
-        setMode((curr) => (curr === 'peek' ? 'compact' : curr));
-        leaveTimerRef.current = null;
-      }, 280);
-    }
-  }, [mode, contextMenu, activePopover]);
+  }, []);
 
   // Strict LIFO Escape Key Dismissal across all layers
   useEffect(() => {
@@ -363,12 +349,22 @@ export const IslandProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsubBlur = desktopBridge.onWindowBlur(() => {
       setContextMenu(null);
       setActivePopover(null);
-      desktopBackdropStore.setCursorNearGlass(false);
-      if (!isPinned && !confirmDialog) {
-        setActiveSheet(null);
-        setDetailStack([]);
-        setMode('compact');
+      if (isPinned || confirmDialog) return;
+
+      // Guard against transient external popups/background consoles stealing focus while
+      // the user's pointer is STILL actively inside the expanded island!
+      const pt = lastPointerRef.current;
+      if (pt) {
+        const el = document.elementFromPoint(pt.x, pt.y);
+        if (el?.closest('[data-island-interactive="true"]')) {
+          return;
+        }
       }
+
+      desktopBackdropStore.setCursorNearGlass(false);
+      setActiveSheet(null);
+      setDetailStack([]);
+      setMode('compact');
     });
 
     return () => {

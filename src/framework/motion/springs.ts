@@ -11,22 +11,22 @@ import type { Transition } from 'framer-motion';
  * 3. Volume-preserving gel tap squash-and-stretch (`scaleX`/`scaleY`).
  */
 
-/** Lush Apple Dynamic Island expand bloom (width slightly leads height for liquid stretch) */
+/** Lush Apple Dynamic Island top-down unfold bloom (fast, silky, zero overshoot lag) */
 export const SPRING_ISLAND_EXPAND: Transition = {
-  width: { type: 'spring', stiffness: 425, damping: 26, mass: 0.84, restDelta: 0.001 },
-  height: { type: 'spring', stiffness: 335, damping: 22.5, mass: 0.92, restDelta: 0.001 },
-  borderRadius: { type: 'spring', stiffness: 365, damping: 25, mass: 0.88, restDelta: 0.001 },
-  scaleX: { type: 'spring', stiffness: 560, damping: 24, mass: 0.6 },
-  scaleY: { type: 'spring', stiffness: 560, damping: 24, mass: 0.6 },
+  width: { type: 'spring', stiffness: 460, damping: 32, mass: 0.78, restDelta: 0.01 },
+  height: { type: 'spring', stiffness: 390, damping: 27, mass: 0.84, restDelta: 0.01 },
+  borderRadius: { type: 'spring', stiffness: 420, damping: 30, mass: 0.8, restDelta: 0.01 },
+  scaleX: { type: 'spring', stiffness: 580, damping: 26, mass: 0.56 },
+  scaleY: { type: 'spring', stiffness: 580, damping: 26, mass: 0.56 },
 };
 
-/** Snappy, tight Apple snap-back on collapse (minimal wobble, immediate clarity) */
+/** Snappy, tight Apple upward snap-back on collapse */
 export const SPRING_ISLAND_COLLAPSE: Transition = {
-  width: { type: 'spring', stiffness: 475, damping: 31, mass: 0.76, restDelta: 0.001 },
-  height: { type: 'spring', stiffness: 415, damping: 28.5, mass: 0.8, restDelta: 0.001 },
-  borderRadius: { type: 'spring', stiffness: 440, damping: 30, mass: 0.78, restDelta: 0.001 },
-  scaleX: { type: 'spring', stiffness: 580, damping: 26, mass: 0.58 },
-  scaleY: { type: 'spring', stiffness: 580, damping: 26, mass: 0.58 },
+  width: { type: 'spring', stiffness: 510, damping: 35, mass: 0.72, restDelta: 0.01 },
+  height: { type: 'spring', stiffness: 460, damping: 32, mass: 0.76, restDelta: 0.01 },
+  borderRadius: { type: 'spring', stiffness: 470, damping: 33, mass: 0.74, restDelta: 0.01 },
+  scaleX: { type: 'spring', stiffness: 600, damping: 28, mass: 0.55 },
+  scaleY: { type: 'spring', stiffness: 600, damping: 28, mass: 0.55 },
 };
 
 /** Silky magnetic swell on hover peek (smooth zero-jitter glide) */
@@ -64,12 +64,12 @@ export const SPRING_GEL_TAP: Transition = {
   mass: 0.54,
 };
 
-/** Optical blur-focus content condensation inside the morphing glass */
+/** Apple top-down content glide inside the unfolding glass (pure GPU transform+opacity) */
 export const SPRING_CONTENT_BLUR: Transition = {
   type: 'spring',
-  stiffness: 380,
-  damping: 28,
-  mass: 0.78,
+  stiffness: 430,
+  damping: 32,
+  mass: 0.72,
 };
 
 export const SPRING_SNAPPY: Transition = {

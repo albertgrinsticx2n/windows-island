@@ -51,8 +51,8 @@ const SKIP_EXTS = new Set([
   '.tlb', '.ocx', '.cpl', '.drv', '.nls', '.res', '.ilk',
 ]);
 
-const MAX_INDEX_ENTRIES = 35000;
-const INDEX_REFRESH_TTL_MS = 5 * 60 * 1000;
+const MAX_INDEX_ENTRIES = 8500;
+const INDEX_REFRESH_TTL_MS = 8 * 60 * 1000;
 
 let appEntries = [];
 let fileEntries = [];
@@ -647,9 +647,63 @@ function revealSearchItem(filePath, shell) {
   }
 }
 
+/**
+ * Lists deduplicated installed Windows apps (Desktop + Start Menu + UWP) with real PNG icons
+ * for the Top Island Pinned Quick-Launch App Picker & first-run smart seeding.
+ */
+async function listInstalledApps(windowsNative, query = '', limit = 60) {
+  if (appEntries.length === 0) {
+    appEntries = buildShortcutApps();
+  }
+  await mergeStartApps(windowsNative);
+
+  const q = String(query || '').trim().toLowerCase();
+  const seen = new Set();
+  const list = [];
+
+  for (const app of appEntries) {
+    if (seen.has(app.lowerName)) continue;
+    if (q && !app.lowerName.includes(q) && !app.acronym.includes(q) && !app.lowerPath.includes(q)) {
+      continue;
+    }
+    seen.add(app.lowerName);
+    list.push({
+      id: app.id,
+      name: app.name,
+      path: app.path,
+      appId: app.appId,
+      subtitle: app.subtitle,
+      iconPath: app.iconPath || '',
+      iconDataUrl: '',
+    });
+  }
+
+  // Prioritize Desktop & common popular apps first when browsing with empty query
+  list.sort((a, b) => {
+    const aDesk = /desktop/i.test(a.path) ? 0 : 1;
+    const bDesk = /desktop/i.test(b.path) ? 0 : 1;
+    if (aDesk !== bDesk) return aDesk - bDesk;
+    return a.name.localeCompare(b.name, 'zh-CN');
+  });
+
+  const sliced = list.slice(0, Math.max(12, Math.min(80, limit)));
+  const iconTargets = sliced.filter((item) => item.iconPath).map((item) => item.iconPath);
+  if (windowsNative && iconTargets.length > 0) {
+    // Hydrate top 24 visible icons immediately (cached in LiquidWinHost.dll)
+    const icons = await windowsNative.extractIconsForPaths(iconTargets.slice(0, 24));
+    for (const item of sliced) {
+      if (item.iconPath && icons[item.iconPath]) {
+        item.iconDataUrl = icons[item.iconPath];
+      }
+    }
+  }
+  return sliced;
+}
+
 module.exports = {
   ensureIndex,
   searchEverything,
+  listInstalledApps,
   openSearchItem,
   revealSearchItem,
 };

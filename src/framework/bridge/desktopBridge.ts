@@ -441,6 +441,29 @@ export const desktopBridge: ElectronIslandBridge = {
     };
   },
 
+  async listInstalledApps(query = '', limit = 60) {
+    if (window.islandBridge?.listInstalledApps) {
+      return window.islandBridge.listInstalledApps(query, limit);
+    }
+    const q = query.trim().toLowerCase();
+    const mocks = [
+      { id: 'app_explorer', name: '文件资源管理器', path: 'explorer', subtitle: 'Windows 系统' },
+      { id: 'app_edge', name: 'Microsoft Edge', path: 'edge', subtitle: '浏览器' },
+      { id: 'app_vscode', name: 'Visual Studio Code', path: 'vscode', subtitle: '开发工具' },
+      { id: 'app_terminal', name: 'Windows Terminal', path: 'terminal', subtitle: '终端' },
+      { id: 'app_calc', name: '计算器', path: 'calc', subtitle: '系统工具' },
+      { id: 'app_notepad', name: '记事本', path: 'notepad', subtitle: '文本编辑' },
+    ];
+    return mocks.filter((m) => !q || m.name.toLowerCase().includes(q) || m.path.toLowerCase().includes(q)).slice(0, limit);
+  },
+
+  async extractIconsForPaths(paths: string[]) {
+    if (window.islandBridge?.extractIconsForPaths) {
+      return window.islandBridge.extractIconsForPaths(paths);
+    }
+    return {};
+  },
+
   async reindexSearch() {
     if (window.islandBridge?.reindexSearch) {
       return window.islandBridge.reindexSearch();

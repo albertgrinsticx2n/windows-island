@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 
 const FIVE_HOURS_MS = 5 * 3600 * 1000;
-const OFFICIAL_QUOTA_TTL_MS = 90 * 1000;
+const OFFICIAL_QUOTA_TTL_MS = 5 * 60 * 1000; // 5min background cache (avoids frequent CLI spawns!)
 
 /**
  * Resolves any model slug into its TRUE model family — NEVER splitting by
@@ -229,10 +229,11 @@ function fetchOfficialAntigravityQuota(forceRefresh = false) {
 }
 
 // ---------------------------------------------------------------------------
-// Incremental Per-File Cache (zero redundant disk reads / JSON parses!)
+// Ultra-Lean Per-File Aggregated Cache (stores ONLY ~250B summary per file,
+// NEVER megabytes of raw JSONL entry arrays in Electron Main RAM!)
 // ---------------------------------------------------------------------------
 
-const agFileCache = new Map(); // filePath -> { mtimeMs, size, entries: [{ slug, ts, inTok, outTok, cacheTok }] }
+const agFileCache = new Map(); // filePath -> { mtimeMs, size, summary: Map<familyId, ...>, recentEntries: [{ familyId, ts, inTok, outTok, cacheTok }] }
 
 function parseAntigravityFileCached(logPath) {
   let st;
@@ -243,37 +244,57 @@ function parseAntigravityFileCached(logPath) {
   }
   const prev = agFileCache.get(logPath);
   if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) {
-    return prev.entries;
+    return prev;
   }
 
   let raw = '';
   try {
     raw = fs.readFileSync(logPath, 'utf8');
   } catch {
-    return prev ? prev.entries : [];
+    return prev || null;
   }
 
-  const entries = [];
+  const now = Date.now();
+  const twentyFourHoursAgo = now - 24 * 3600 * 1000;
+  const totalsByFamily = {};
+  const recentEntries = [];
+
   const lines = raw.split('\n');
   for (const line of lines) {
     if (!line || !line.includes('"model"')) continue;
     try {
       const obj = JSON.parse(line);
       if (!obj || typeof obj.model !== 'string' || !obj.model.trim()) continue;
-      entries.push({
-        slug: obj.model.trim(),
-        ts: obj.created_at ? Date.parse(obj.created_at) : NaN,
-        inTok: Number(obj.input_tokens) || 0,
-        outTok: Number(obj.output_tokens) || 0,
-        cacheTok: Number(obj.cache_read_tokens) || 0,
-      });
+      const fam = resolveModelFamily(obj.model.trim());
+      const ts = obj.created_at ? Date.parse(obj.created_at) : NaN;
+      const inTok = Number(obj.input_tokens) || 0;
+      const outTok = Number(obj.output_tokens) || 0;
+      const cacheTok = Number(obj.cache_read_tokens) || 0;
+      const activeTok = inTok + outTok;
+
+      let tot = totalsByFamily[fam.familyId];
+      if (!tot) {
+        tot = { fam, callsTotal: 0, tokensTotal: 0, latestTs: null };
+        totalsByFamily[fam.familyId] = tot;
+      }
+      tot.callsTotal += 1;
+      tot.tokensTotal += activeTok;
+      if (Number.isFinite(ts) && (tot.latestTs === null || ts > tot.latestTs)) {
+        tot.latestTs = ts;
+      }
+
+      // Only retain tiny numeric timestamps for entries in the last 24h (5h/today sliding windows)
+      if (Number.isFinite(ts) && ts >= twentyFourHoursAgo) {
+        recentEntries.push({ familyId: fam.familyId, ts, inTok, outTok, cacheTok });
+      }
     } catch {
       // Skip partial line
     }
   }
 
-  agFileCache.set(logPath, { mtimeMs: st.mtimeMs, size: st.size, entries });
-  return entries;
+  const record = { mtimeMs: st.mtimeMs, size: st.size, totalsByFamily, recentEntries };
+  agFileCache.set(logPath, record);
+  return record;
 }
 
 function scanAntigravityTranscripts() {
@@ -309,15 +330,14 @@ function scanAntigravityTranscripts() {
   for (const dirent of dirents) {
     if (!dirent.isDirectory()) continue;
     const logPath = path.join(brainDir, dirent.name, '.system_generated', 'logs', 'transcript.jsonl');
-    const entries = parseAntigravityFileCached(logPath);
-    if (!entries) continue;
+    const cached = parseAntigravityFileCached(logPath);
+    if (!cached) continue;
     activePaths.add(logPath);
     scannedConversations++;
 
-    for (const item of entries) {
-      const activeTok = item.inTok + item.outTok;
-      const fam = resolveModelFamily(item.slug);
-      let rec = familyMap.get(fam.familyId);
+    for (const [familyId, tot] of Object.entries(cached.totalsByFamily)) {
+      const fam = tot.fam;
+      let rec = familyMap.get(familyId);
       if (!rec) {
         rec = {
           id: `ag_fam_${fam.familyId}`,
@@ -338,27 +358,31 @@ function scanAntigravityTranscripts() {
           oldest5hTs: null,
           latestTs: null,
         };
-        familyMap.set(fam.familyId, rec);
+        familyMap.set(familyId, rec);
       }
+      rec.callsTotal += tot.callsTotal;
+      rec.tokensTotal += tot.tokensTotal;
+      if (tot.latestTs !== null && (rec.latestTs === null || tot.latestTs > rec.latestTs)) {
+        rec.latestTs = tot.latestTs;
+      }
+    }
 
-      rec.callsTotal += 1;
-      rec.tokensTotal += activeTok;
-
-      if (Number.isFinite(item.ts)) {
-        if (rec.latestTs === null || item.ts > rec.latestTs) rec.latestTs = item.ts;
-        if (item.ts >= todayMs) {
-          rec.callsToday += 1;
-          rec.tokensToday += activeTok;
-        }
-        if (item.ts >= fiveHoursAgo) {
-          rec.calls5h += 1;
-          rec.inputTokens5h += item.inTok;
-          rec.outputTokens5h += item.outTok;
-          rec.cacheTokens5h += item.cacheTok;
-          rec.tokens5h += activeTok;
-          if (rec.oldest5hTs === null || item.ts < rec.oldest5hTs) {
-            rec.oldest5hTs = item.ts;
-          }
+    for (const item of cached.recentEntries) {
+      const rec = familyMap.get(item.familyId);
+      if (!rec) continue;
+      const activeTok = item.inTok + item.outTok;
+      if (item.ts >= todayMs) {
+        rec.callsToday += 1;
+        rec.tokensToday += activeTok;
+      }
+      if (item.ts >= fiveHoursAgo) {
+        rec.calls5h += 1;
+        rec.inputTokens5h += item.inTok;
+        rec.outputTokens5h += item.outTok;
+        rec.cacheTokens5h += item.cacheTok;
+        rec.tokens5h += activeTok;
+        if (rec.oldest5hTs === null || item.ts < rec.oldest5hTs) {
+          rec.oldest5hTs = item.ts;
         }
       }
     }
