@@ -1,6 +1,29 @@
 import { useEffect, useState } from 'react';
 import { desktopBridge } from '../bridge/desktopBridge';
-import type { InstalledAppInfo, PinnedDockApp, RunningWindowInfo } from '../types';
+import { desktopBackdropStore } from '../optical/desktopBackdropStore';
+import type { InstalledAppInfo, PinnedDockApp, RunningWindowInfo, ScreenOriginRect } from '../types';
+
+export function getElementPhysicalScreenRect(el?: HTMLElement | null): ScreenOriginRect {
+  const opt = desktopBackdropStore.getState();
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  if (el) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      return {
+        x: Math.round((opt.winX + r.left) * dpr),
+        y: Math.round((opt.winY + r.top) * dpr),
+        width: Math.max(28, Math.round(r.width * dpr)),
+        height: Math.max(28, Math.round(r.height * dpr)),
+      };
+    }
+  }
+  return {
+    x: Math.round((opt.winX + opt.winWidth / 2 - 16) * dpr),
+    y: Math.round((opt.winY + 14) * dpr),
+    width: Math.round(32 * dpr),
+    height: Math.round(32 * dpr),
+  };
+}
 
 const CONFIG_KEY = 'pinned_dock_apps_v1';
 const MAX_PINNED_APPS = 10;
@@ -296,7 +319,12 @@ class PinnedAppsStore {
     return null;
   }
 
-  async launchAppDirect(app: PinnedDockApp): Promise<boolean> {
+  async launchAppDirect(app: PinnedDockApp, originEl?: HTMLElement | null): Promise<boolean> {
+    if (desktopBridge.isElectron) {
+      const origin = getElementPhysicalScreenRect(originEl);
+      const animated = await desktopBridge.animateLaunchApp(app.path, app.appId, origin);
+      if (animated) return true;
+    }
     if (app.appId || /^[a-zA-Z]:\\/.test(app.path) || app.path.startsWith('shell:')) {
       const ok = await desktopBridge.openSearchItem({ path: app.path, appId: app.appId });
       if (ok) return true;
@@ -304,13 +332,26 @@ class PinnedAppsStore {
     return desktopBridge.launchApp(app.path);
   }
 
-  async activateOrLaunch(app: PinnedDockApp, windows: RunningWindowInfo[]): Promise<'focused' | 'launched' | 'failed'> {
+  async activateOrLaunch(
+    app: PinnedDockApp,
+    windows: RunningWindowInfo[],
+    originEl?: HTMLElement | null
+  ): Promise<'focused' | 'minimized' | 'launched' | 'failed'> {
+    const origin = getElementPhysicalScreenRect(originEl);
     const running = this.findRunningWindow(app, windows);
     if (running) {
-      const ok = await desktopBridge.windowAction(running.id, 'focus');
-      if (ok) return 'focused';
+      // Apple Dock toggle behavior:
+      // - Already foreground active -> genie-minimize UPWARD back into the top-island icon!
+      // - Minimized / background -> spring-expand DOWNWARD out of the top-island icon into live app UI!
+      if (running.isActive && !running.isMinimized) {
+        const ok = await desktopBridge.animateMinimizeWindow(running.id, origin);
+        if (ok) return 'minimized';
+      } else {
+        const ok = await desktopBridge.animateFocusWindow(running.id, origin);
+        if (ok) return 'focused';
+      }
     }
-    const launched = await this.launchAppDirect(app);
+    const launched = await this.launchAppDirect(app, originEl);
     return launched ? 'launched' : 'failed';
   }
 

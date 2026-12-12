@@ -389,8 +389,22 @@ export const IslandProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!desktopBridge.isElectron) return;
     const needFocus = mode === 'expanded' || Boolean(contextMenu || activePopover || confirmDialog);
-    desktopBridge.setFocusable(needFocus);
-  }, [mode, contextMenu, activePopover, confirmDialog]);
+    if (!needFocus) {
+      desktopBridge.setFocusable(false);
+      return;
+    }
+    // Immediate focus for Spotlight Search / Sheet input; defer by 220ms for normal expand so
+    // Windows DWM focus activation NEVER stalls frame 1 of the spring expand animation!
+    const needsImmediateTyping = activePluginId === 'spotlight-search' || Boolean(activeSheet || confirmDialog);
+    if (needsImmediateTyping) {
+      desktopBridge.setFocusable(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      desktopBridge.setFocusable(true);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [mode, activePluginId, activeSheet, contextMenu, activePopover, confirmDialog]);
 
   useEffect(() => {
     if (!desktopBridge.isElectron) return;

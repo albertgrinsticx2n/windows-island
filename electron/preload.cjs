@@ -57,6 +57,12 @@ contextBridge.exposeInMainWorld('islandBridge', {
     return () => ipcRenderer.removeListener('island:window-blur', handler);
   },
 
+  onGameMode(listener) {
+    const handler = (_event, active) => listener(Boolean(active));
+    ipcRenderer.on('island:game-mode', handler);
+    return () => ipcRenderer.removeListener('island:game-mode', handler);
+  },
+
   // Windows native shell & media helpers
   setNativeTaskbarHidden(hidden) {
     return ipcRenderer.invoke('island:set-native-taskbar', Boolean(hidden));
@@ -68,6 +74,18 @@ contextBridge.exposeInMainWorld('islandBridge', {
 
   focusWindow(hwnd) {
     return ipcRenderer.invoke('island:focus-window', hwnd);
+  },
+
+  animateFocusWindow(hwnd, origin) {
+    return ipcRenderer.invoke('island:animate-focus', { hwnd, origin });
+  },
+
+  animateMinimizeWindow(hwnd, origin) {
+    return ipcRenderer.invoke('island:animate-minimize', { hwnd, origin });
+  },
+
+  animateLaunchApp(targetPath, appId, origin) {
+    return ipcRenderer.invoke('island:animate-launch', { path: targetPath, appId, origin });
   },
 
   windowAction(hwnd, action) {

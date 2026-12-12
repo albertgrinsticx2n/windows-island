@@ -171,6 +171,13 @@ export const desktopBridge: ElectronIslandBridge = {
     return () => {};
   },
 
+  onGameMode(listener) {
+    if (window.islandBridge?.onGameMode) {
+      return window.islandBridge.onGameMode(listener);
+    }
+    return () => {};
+  },
+
   async setNativeTaskbarHidden(hidden: boolean): Promise<boolean> {
     if (window.islandBridge?.setNativeTaskbarHidden) {
       return window.islandBridge.setNativeTaskbarHidden(Boolean(hidden));
@@ -197,6 +204,28 @@ export const desktopBridge: ElectronIslandBridge = {
       return { ...w, isActive: match };
     });
     return found;
+  },
+
+  async animateFocusWindow(hwnd, origin) {
+    if (window.islandBridge?.animateFocusWindow) {
+      return window.islandBridge.animateFocusWindow(hwnd, origin);
+    }
+    return desktopBridge.focusWindow(hwnd);
+  },
+
+  async animateMinimizeWindow(hwnd, origin) {
+    if (window.islandBridge?.animateMinimizeWindow) {
+      return window.islandBridge.animateMinimizeWindow(hwnd, origin);
+    }
+    return desktopBridge.windowAction(hwnd, 'minimize');
+  },
+
+  async animateLaunchApp(targetPath, appId, origin) {
+    if (window.islandBridge?.animateLaunchApp) {
+      return window.islandBridge.animateLaunchApp(targetPath, appId, origin);
+    }
+    if (appId) return desktopBridge.openSearchItem({ path: targetPath, appId });
+    return desktopBridge.launchApp(targetPath);
   },
 
   async windowAction(hwnd: number, action: WindowActionKind): Promise<boolean> {

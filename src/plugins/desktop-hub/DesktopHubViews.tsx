@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { desktopBridge } from '../../framework/bridge/desktopBridge';
-import { pinnedAppsStore } from '../../framework/dock/pinnedAppsStore';
+import { getElementPhysicalScreenRect, pinnedAppsStore } from '../../framework/dock/pinnedAppsStore';
 import { SPRING_SNAPPY } from '../../framework/motion/springs';
 import type {
   ContextMenuItem,
@@ -183,9 +183,20 @@ class DesktopSystemStore {
     }
   }
 
-  async runWindowAction(hwnd: number, action: WindowActionKind): Promise<boolean> {
-    const ok = await desktopBridge.windowAction(hwnd, action);
-    window.setTimeout(() => void this.pollAll(), 220);
+  async runWindowAction(hwnd: number, action: WindowActionKind, originEl?: HTMLElement | null): Promise<boolean> {
+    let ok = false;
+    if (desktopBridge.isElectron && (action === 'focus' || action === 'toggle_focus' || action === 'minimize')) {
+      const origin = getElementPhysicalScreenRect(originEl);
+      const targetWin = this.windows.find((w) => w.id === hwnd);
+      if (action === 'minimize' || (action === 'toggle_focus' && targetWin?.isActive && !targetWin?.isMinimized)) {
+        ok = await desktopBridge.animateMinimizeWindow(hwnd, origin);
+      } else {
+        ok = await desktopBridge.animateFocusWindow(hwnd, origin);
+      }
+    } else {
+      ok = await desktopBridge.windowAction(hwnd, action);
+    }
+    window.setTimeout(() => void this.pollAll(), 350);
     return ok;
   }
 

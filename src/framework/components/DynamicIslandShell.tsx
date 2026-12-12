@@ -833,11 +833,12 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                         onMouseLeave={() => setHoveredAppId((prev) => (prev === app.id ? null : prev))}
                         onClick={async (e) => {
                           e.stopPropagation();
+                          const btnEl = e.currentTarget;
                           setBouncingAppId(app.id);
                           window.setTimeout(() => {
                             setBouncingAppId((curr) => (curr === app.id ? null : curr));
                           }, 520);
-                          const outcome = await pinnedAppsStore.activateOrLaunch(app, runningWindows);
+                          const outcome = await pinnedAppsStore.activateOrLaunch(app, runningWindows, btnEl);
                           if (outcome === 'failed') {
                             pluginCtx.pushToast({
                               title: `无法启动 ${app.name}`,
@@ -845,12 +846,13 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                               accentColor: '#f87171',
                             });
                           } else {
-                            window.setTimeout(() => void desktopStore.pollAll(), 600);
+                            window.setTimeout(() => void desktopStore.pollAll(), 550);
                           }
                         }}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
+                          const btnEl = e.currentTarget;
                           pluginCtx.openContextMenu({
                             x: e.clientX,
                             y: e.clientY,
@@ -858,9 +860,9 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                             items: [
                               {
                                 id: 'dock-open',
-                                label: runningWin ? `聚焦 ${app.name}` : `启动 ${app.name}`,
+                                label: runningWin ? `展开 / 聚焦 ${app.name}` : `启动 ${app.name}`,
                                 icon: <ExternalLink size={13} color="#38bdf8" />,
-                                onSelect: () => void pinnedAppsStore.activateOrLaunch(app, runningWindows),
+                                onSelect: () => void pinnedAppsStore.activateOrLaunch(app, runningWindows, btnEl),
                               },
                               ...(runningWin
                                 ? [
@@ -868,7 +870,7 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                                       id: 'dock-launch-new',
                                       label: '新开一个窗口',
                                       icon: <Plus size={13} />,
-                                      onSelect: () => void pinnedAppsStore.launchAppDirect(app),
+                                      onSelect: () => void pinnedAppsStore.launchAppDirect(app, btnEl),
                                     },
                                   ]
                                 : []),

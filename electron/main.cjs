@@ -29,6 +29,8 @@ let mainWindow = null;
 let tray = null;
 let feedWatcher = null;
 let webhookServer = null;
+let gameGuardTimer = null;
+let hiddenForGame = false;
 
 function getDataDir() {
   const dir = path.join(app.getPath('userData'), 'liquid-island-data');
@@ -488,6 +490,18 @@ ipcMain.handle('island:focus-window', (_event, hwnd) => {
   return windowsNative.focusWindow(hwnd);
 });
 
+ipcMain.handle('island:animate-focus', (_event, { hwnd, origin } = {}) => {
+  return windowsNative.animateFocusWindow(hwnd, origin);
+});
+
+ipcMain.handle('island:animate-minimize', (_event, { hwnd, origin } = {}) => {
+  return windowsNative.animateMinimizeWindow(hwnd, origin);
+});
+
+ipcMain.handle('island:animate-launch', (_event, { path: targetPath, appId, origin } = {}) => {
+  return windowsNative.animateLaunchApp(targetPath, appId, origin);
+});
+
 ipcMain.handle('island:window-action', (_event, { hwnd, action }) => {
   return windowsNative.windowAction(hwnd, action);
 });
@@ -536,7 +550,7 @@ ipcMain.handle('island:media-control', (_event, action) => {
 });
 
 ipcMain.handle('island:get-antigravity-usage', (_event, forceRefresh) => {
-  return antigravityUsage.scanAntigravityUsage(Boolean(forceRefresh));
+  return antigravityUsage.scanAntigravityUsage(Boolean(forceRefresh), windowsNative);
 });
 
 ipcMain.handle('island:get-codex-usage', () => {
@@ -674,6 +688,30 @@ if (!gotSingleInstanceLock) {
       }
     });
 
+    // Fullscreen DirectX/Vulkan Game Protection Guard (every 2.5s via 3.4MB native winexe):
+    // Automatically hides overlay & suspends WGC capture when a fullscreen game is active so
+    // Liquid Island can NEVER interrupt, alt-tab, or crash any game!
+    gameGuardTimer = setInterval(async () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      try {
+        const inGame = await windowsNative.isFullscreenGame();
+        if (inGame && !hiddenForGame) {
+          hiddenForGame = true;
+          try { mainWindow.webContents.send('island:game-mode', true); } catch {}
+          if (mainWindow.isVisible()) {
+            mainWindow.hide();
+          }
+        } else if (!inGame && hiddenForGame) {
+          hiddenForGame = false;
+          mainWindow.showInactive();
+          mainWindow.setAlwaysOnTop(true, 'screen-saver');
+          try { mainWindow.webContents.send('island:game-mode', false); } catch {}
+        }
+      } catch {
+        // Non-fatal
+      }
+    }, 2500);
+
     // Warm universal search index quietly 2.5s after boot (zero startup impact)
     setTimeout(() => {
       void searchEngine.ensureIndex(windowsNative, false);
@@ -711,6 +749,10 @@ if (!gotSingleInstanceLock) {
 app.on('will-quit', () => {
   windowsNative.restoreNativeTaskbarSync();
   globalShortcut.unregisterAll();
+  if (gameGuardTimer) {
+    clearInterval(gameGuardTimer);
+    gameGuardTimer = null;
+  }
   if (feedWatcher) {
     feedWatcher.close();
     feedWatcher = null;

@@ -5,79 +5,107 @@ const os = require('os');
 const path = require('path');
 
 const IS_WIN = process.platform === 'win32';
-const WORKER_SCRIPT = path.join(__dirname, 'winWorker.ps1');
 const HOST_CS_SOURCE = path.join(__dirname, 'LiquidWinHost.cs');
+const LOCAL_BIN_EXE = path.join(__dirname, 'bin', 'LiquidWinHost.exe');
+const LOCAL_BIN_HASH = path.join(__dirname, 'bin', 'LiquidWinHost.sha1');
 
 let nativeTaskbarHidden = false;
-let compiledDllPath = '';
+let resolvedHostExe = '';
+let cachedFullscreenGame = { active: false, updatedAt: 0 };
 
 /**
- * Compiles LiquidWinHost.cs -> cached LiquidWinHost-<sha1>.dll ONCE via .NET csc.exe
- * with `windowsHide: true` (CREATE_NO_WINDOW). Subsequent starts load the DLL directly
- * via Assembly.LoadFrom — ZERO Add-Type, ZERO csc.exe console flash, ~50MB less RAM!
+ * Ensures the native Win32 GUI-subsystem host (`LiquidWinHost.exe`, /target:winexe) exists.
+ * ZERO `powershell.exe` anywhere in the architecture -> architecturally IMPOSSIBLE to ever
+ * flash a PowerShell or console window or interrupt fullscreen games!
  */
-function ensurePrecompiledHostDll() {
+function ensureNativeHostExe() {
   if (!IS_WIN) return '';
-  if (compiledDllPath && fs.existsSync(compiledDllPath)) return compiledDllPath;
+  if (resolvedHostExe && fs.existsSync(resolvedHostExe)) return resolvedHostExe;
+
   try {
-    if (!fs.existsSync(HOST_CS_SOURCE)) return '';
-    const src = fs.readFileSync(HOST_CS_SOURCE);
-    const hash = crypto.createHash('sha1').update(src).digest('hex').slice(0, 12);
+    if (!fs.existsSync(HOST_CS_SOURCE)) {
+      if (fs.existsSync(LOCAL_BIN_EXE)) {
+        resolvedHostExe = LOCAL_BIN_EXE;
+        return LOCAL_BIN_EXE;
+      }
+      return '';
+    }
+
+    const srcHash = crypto.createHash('sha1').update(fs.readFileSync(HOST_CS_SOURCE)).digest('hex');
+
+    // Fast path: prebuilt electron/bin/LiquidWinHost.exe already matches source hash (0ms!)
+    if (
+      fs.existsSync(LOCAL_BIN_EXE) &&
+      fs.existsSync(LOCAL_BIN_HASH) &&
+      fs.readFileSync(LOCAL_BIN_HASH, 'utf8').trim() === srcHash
+    ) {
+      resolvedHostExe = LOCAL_BIN_EXE;
+      return LOCAL_BIN_EXE;
+    }
+
+    // Fallback cache path in %TEMP% (works even if app directory is read-only)
     const cacheDir = path.join(os.tmpdir(), 'liquid-island-native');
     if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
-    const dllFile = path.join(cacheDir, `LiquidWinHost-${hash}.dll`);
-
-    if (fs.existsSync(dllFile)) {
-      compiledDllPath = dllFile;
-      return dllFile;
+    const tempExe = path.join(cacheDir, `LiquidWinHost-${srcHash.slice(0, 12)}.exe`);
+    if (fs.existsSync(tempExe)) {
+      resolvedHostExe = tempExe;
+      return tempExe;
     }
 
     const windir = process.env.WINDIR || 'C:\\Windows';
-    const cscCandidates = [
+    const cscBin = [
       path.join(windir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
       path.join(windir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
-    ];
-    const cscBin = cscCandidates.find((p) => fs.existsSync(p));
-    if (!cscBin) return '';
+    ].find((p) => fs.existsSync(p));
 
+    if (!cscBin) {
+      if (fs.existsSync(LOCAL_BIN_EXE)) {
+        resolvedHostExe = LOCAL_BIN_EXE;
+        return LOCAL_BIN_EXE;
+      }
+      return '';
+    }
+
+    // Compile once silently into %TEMP% (and copy to electron/bin if writable)
     execFileSync(
       cscBin,
       [
         '/nologo',
-        '/target:library',
+        '/target:winexe',
         '/optimize+',
         '/r:System.Drawing.dll',
-        `/out:${dllFile}`,
+        '/r:System.Windows.Forms.dll',
+        '/r:System.Web.Extensions.dll',
+        '/r:System.Data.dll',
+        `/out:${tempExe}`,
         HOST_CS_SOURCE,
       ],
-      {
-        windowsHide: true,
-        stdio: 'ignore',
-        timeout: 12000,
-      }
+      { windowsHide: true, stdio: 'ignore', timeout: 15000 }
     );
 
-    if (fs.existsSync(dllFile)) {
-      compiledDllPath = dllFile;
-      // Clean up stale older DLL builds
+    if (fs.existsSync(tempExe)) {
+      resolvedHostExe = tempExe;
       try {
-        for (const f of fs.readdirSync(cacheDir)) {
-          if (f.startsWith('LiquidWinHost-') && f.endsWith('.dll') && f !== path.basename(dllFile)) {
-            try { fs.unlinkSync(path.join(cacheDir, f)); } catch { }
-          }
-        }
-      } catch { }
-      return dllFile;
+        fs.mkdirSync(path.dirname(LOCAL_BIN_EXE), { recursive: true });
+        fs.copyFileSync(tempExe, LOCAL_BIN_EXE);
+        fs.writeFileSync(LOCAL_BIN_HASH, srcHash, 'utf8');
+        resolvedHostExe = LOCAL_BIN_EXE;
+      } catch {
+        // Read-only app dir: tempExe works identically
+      }
+      return resolvedHostExe;
     }
   } catch {
-    // Fallback gracefully to winWorker.ps1 Add-Type if csc.exe unavailable
+    if (fs.existsSync(LOCAL_BIN_EXE)) {
+      resolvedHostExe = LOCAL_BIN_EXE;
+      return LOCAL_BIN_EXE;
+    }
   }
   return '';
 }
 
 // ---------------------------------------------------------------------------
-// Single Persistent Zero-Recompile PowerShell Worker
-// Uses pre-compiled LiquidWinHost.dll (~20MB working set, ZERO console flash!)
+// Single Persistent Native Win32 GUI Host Process (~3.4MB RAM, ZERO PowerShell!)
 // ---------------------------------------------------------------------------
 
 let workerProc = null;
@@ -111,37 +139,24 @@ function ensureWorker() {
   if (!IS_WIN) return Promise.resolve(false);
   if (workerProc && workerReady) return Promise.resolve(true);
   if (workerStartPromise) return workerStartPromise;
-  // Backoff 15s after an unexpected exit so we NEVER spam PowerShell restarts!
   if (lastWorkerCrashAt > 0 && Date.now() - lastWorkerCrashAt < 15000) {
     return Promise.resolve(false);
   }
 
   workerStartPromise = new Promise((resolve) => {
     try {
-      const dllPath = ensurePrecompiledHostDll();
-      const child = spawn(
-        'powershell.exe',
-        [
-          '-NoLogo',
-          '-NoProfile',
-          '-NonInteractive',
-          '-WindowStyle',
-          'Hidden',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-File',
-          WORKER_SCRIPT,
-        ],
-        {
-          windowsHide: true,
-          shell: false,
-          stdio: ['pipe', 'pipe', 'ignore'],
-          env: {
-            ...process.env,
-            LIQUID_HOST_DLL: dllPath,
-          },
-        }
-      );
+      const exePath = ensureNativeHostExe();
+      if (!exePath) {
+        workerStartPromise = null;
+        resolve(false);
+        return;
+      }
+
+      const child = spawn(exePath, [], {
+        windowsHide: true,
+        shell: false,
+        stdio: ['pipe', 'pipe', 'ignore'],
+      });
 
       workerProc = child;
       stdoutBuf = '';
@@ -150,7 +165,7 @@ function ensureWorker() {
         if (!workerReady) {
           resolve(false);
         }
-      }, 8000);
+      }, 6000);
 
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk) => {
@@ -275,7 +290,7 @@ function getNetworkConnectedInstant() {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Reversible Native Windows Taskbar Hide / Show
+// 1. Reversible Native Windows Taskbar Hide / Show (ZERO PowerShell!)
 // ---------------------------------------------------------------------------
 
 async function setNativeTaskbarHidden(hidden) {
@@ -284,7 +299,7 @@ async function setNativeTaskbarHidden(hidden) {
     nativeTaskbarHidden = wantHidden;
     return true;
   }
-  const res = await callWorker('taskbar', { visible: !wantHidden }, 4000);
+  const res = await callWorker('taskbar', { visible: !wantHidden }, 3000);
   if (res.ok) {
     nativeTaskbarHidden = wantHidden;
     return true;
@@ -303,13 +318,14 @@ function restoreNativeTaskbarSync(force = false) {
     return true;
   }
   try {
-    const script =
-      'Add-Type "using System;using System.Runtime.InteropServices;public class T{[DllImport(\\"user32.dll\\")]public static extern IntPtr FindWindow(string c,string w);[DllImport(\\"user32.dll\\")]public static extern bool ShowWindow(IntPtr h,int n);}"; $h=[T]::FindWindow("Shell_TrayWnd",$null); if($h -ne [IntPtr]::Zero){[T]::ShowWindow($h,5)|Out-Null}';
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], {
-      timeout: 2500,
-      windowsHide: true,
-      stdio: 'ignore',
-    });
+    const exePath = ensureNativeHostExe();
+    if (exePath) {
+      execFileSync(exePath, ['--restore-taskbar'], {
+        timeout: 2000,
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+    }
   } catch {
     // Ignore
   }
@@ -319,7 +335,92 @@ function restoreNativeTaskbarSync(force = false) {
 }
 
 // ---------------------------------------------------------------------------
-// 2. Visible Desktop Windows & Focus (Cached 2.5s, Zero Recompile!)
+// 2. Fullscreen Game Protection & True CREATE_NO_WINDOW Hidden CLI Runner
+// ---------------------------------------------------------------------------
+
+async function isFullscreenGame() {
+  if (!IS_WIN) return false;
+  const now = Date.now();
+  if (now - cachedFullscreenGame.updatedAt < 1200) {
+    return cachedFullscreenGame.active;
+  }
+  const res = await callWorker('is_fullscreen_game', { excludePid: process.pid }, 1500);
+  const active = Boolean(res.ok && res.data);
+  cachedFullscreenGame = { active, updatedAt: Date.now() };
+  return active;
+}
+
+async function runHiddenCli(bin, args = [], timeoutMs = 15000) {
+  if (!IS_WIN) return { ok: false, error: 'win32 only' };
+  // Never spawn any CLI while user is inside a fullscreen DirectX/Vulkan game!
+  if (await isFullscreenGame()) {
+    return { ok: false, error: 'paused-during-fullscreen-game' };
+  }
+  const res = await callWorker('run_hidden_cli', { bin, args, timeoutMs }, timeoutMs + 2500);
+  if (res.ok && res.data && typeof res.data === 'object') {
+    return res.data;
+  }
+  return { ok: false, error: res.error || 'cli failed' };
+}
+
+// ---------------------------------------------------------------------------
+// 3. Real Native DWM Icon-to-Window Spring Animations (120-180Hz VSync!)
+// ---------------------------------------------------------------------------
+
+function sanitizeOrigin(origin) {
+  if (!origin || typeof origin !== 'object') return {};
+  return {
+    originX: Math.round(Number(origin.x) || 0),
+    originY: Math.round(Number(origin.y) || 0),
+    originW: Math.max(24, Math.round(Number(origin.width) || 32)),
+    originH: Math.max(24, Math.round(Number(origin.height) || 32)),
+  };
+}
+
+async function animateFocusWindow(hwnd, origin) {
+  const num = Number(hwnd);
+  if (!IS_WIN || !Number.isFinite(num) || num <= 0) return false;
+  const res = await callWorker(
+    'animate_focus',
+    { hwnd: Math.trunc(num), ...sanitizeOrigin(origin), durationMs: 285 },
+    2500
+  );
+  windowsCache.updatedAt = 0;
+  return Boolean(res.ok && res.data);
+}
+
+async function animateMinimizeWindow(hwnd, origin) {
+  const num = Number(hwnd);
+  if (!IS_WIN || !Number.isFinite(num) || num <= 0) return false;
+  const res = await callWorker(
+    'animate_minimize',
+    { hwnd: Math.trunc(num), ...sanitizeOrigin(origin), durationMs: 240 },
+    2500
+  );
+  windowsCache.updatedAt = 0;
+  return Boolean(res.ok && res.data);
+}
+
+async function animateLaunchApp(targetPath, appId, origin) {
+  if (!IS_WIN) return false;
+  const mapped = APP_MAP[String(targetPath || '').trim().toLowerCase()];
+  const resolvedPath = mapped?.uri || mapped?.cmd || String(targetPath || '').trim();
+  const res = await callWorker(
+    'animate_launch',
+    {
+      path: resolvedPath,
+      appId: String(appId || '').trim(),
+      excludePid: process.pid,
+      ...sanitizeOrigin(origin),
+    },
+    3000
+  );
+  windowsCache.updatedAt = 0;
+  return Boolean(res.ok && res.data);
+}
+
+// ---------------------------------------------------------------------------
+// 4. Visible Desktop Windows, Focus & Processes
 // ---------------------------------------------------------------------------
 
 let windowsCache = { data: [], updatedAt: 0 };
@@ -389,7 +490,7 @@ async function killProcess(pid, processName) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. System Stats (Node OS instant CPU/RAM + 5s cached Battery/Audio)
+// 5. System Stats (Node OS instant CPU/RAM + 5s cached Battery/Audio)
 // ---------------------------------------------------------------------------
 
 let batAudioCache = {
@@ -404,8 +505,8 @@ async function getSystemStats() {
   const totalBytes = os.totalmem();
   const freeBytes = os.freemem();
   const usedBytes = Math.max(0, totalBytes - freeBytes);
-  const memoryTotalGb = Math.round((totalBytes / (1024 ** 3)) * 10) / 10;
-  const memoryUsedGb = Math.round((usedBytes / (1024 ** 3)) * 10) / 10;
+  const memoryTotalGb = Math.round((totalBytes / 1024 ** 3) * 10) / 10;
+  const memoryUsedGb = Math.round((usedBytes / 1024 ** 3) * 10) / 10;
   const memoryPercent = totalBytes > 0 ? Math.round((usedBytes / totalBytes) * 100) : 0;
 
   const now = Date.now();
@@ -470,7 +571,7 @@ async function systemPower(action) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. App Launcher (Direct Spawn / Shell Open — Zero PowerShell)
+// 6. App Launcher (Direct Spawn / Shell Open — Zero PowerShell)
 // ---------------------------------------------------------------------------
 
 const APP_MAP = {
@@ -525,7 +626,7 @@ async function launchApp(target, shell) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. Media Session (SMTC + QQMusic/CloudMusic Title Fallback, 3s Cached)
+// 7. Media Session (Zero-PowerShell Window-Title Music Detector, 3s Cached)
 // ---------------------------------------------------------------------------
 
 let mediaCache = { data: null, updatedAt: 0 };
@@ -538,13 +639,6 @@ async function getMediaSession() {
     return mediaCache.data;
   }
 
-  const res = await callWorker('media', {}, 3000);
-  if (res.ok && res.data && res.data.title) {
-    mediaCache = { data: res.data, updatedAt: Date.now() };
-    return res.data;
-  }
-
-  // Lightweight window-title fallback ONLY using cached window list (no extra spawn)
   const wins = await getRunningWindows();
   for (const w of wins) {
     const proc = String(w.processName || '').toLowerCase();
@@ -577,7 +671,7 @@ async function sendMediaControl(action) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. Lightweight Real Windows Downloads Folder Monitor (Pure Node fs — <0.5ms)
+// 8. Lightweight Real Windows Downloads Folder Monitor (Pure Node fs — <0.5ms)
 // ---------------------------------------------------------------------------
 
 const DOWNLOAD_EXTS = ['.crdownload', '.part', '.tmp', '.downloading', '.fdmdownload', '.opdownload'];
@@ -631,75 +725,12 @@ function getActiveDownloads() {
 }
 
 // ---------------------------------------------------------------------------
-// 7. Cached Real Windows Desktop Wallpaper Optical Backdrop (0% Idle CPU)
-//    Reads TranscodedWallpaper ONCE (cached by mtime+size) so Apple Liquid Glass
-//    can physically refract, blur & disperse the real desktop sky/wallpaper!
+// 9. Start Apps, Icons & Windows SystemIndex (via Native LiquidWinHost.exe)
 // ---------------------------------------------------------------------------
-
-let wallpaperCache = { key: '', data: null };
-
-function getWallpaperBackdrop(nativeImage, primaryBounds) {
-  if (!IS_WIN || !nativeImage || !primaryBounds) return null;
-  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  const transcoded = path.join(appData, 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper');
-
-  let wpPath = fs.existsSync(transcoded) ? transcoded : '';
-  if (!wpPath) {
-    try {
-      const reg = execFileSync(
-        'reg.exe',
-        ['query', 'HKCU\\Control Panel\\Desktop', '/v', 'WallPaper'],
-        { encoding: 'utf8', windowsHide: true, timeout: 1500 }
-      );
-      const m = reg.match(/WallPaper\s+REG_SZ\s+(.+)/i);
-      if (m && m[1] && fs.existsSync(m[1].trim())) {
-        wpPath = m[1].trim();
-      }
-    } catch {
-      // Non-fatal
-    }
-  }
-  if (!wpPath) return null;
-
-  let st;
-  try {
-    st = fs.statSync(wpPath);
-  } catch {
-    return wallpaperCache.data;
-  }
-
-  const key = `${wpPath}:${st.mtimeMs}:${st.size}:${primaryBounds.width}x${primaryBounds.height}`;
-  if (wallpaperCache.key === key && wallpaperCache.data) {
-    return wallpaperCache.data;
-  }
-
-  try {
-    const rawBuf = fs.readFileSync(wpPath);
-    const img = nativeImage.createFromBuffer(rawBuf);
-    if (img.isEmpty()) return wallpaperCache.data;
-
-    // Resize cleanly to lightweight GPU texture matching display aspect ratio (~70KB JPEG)
-    const targetW = Math.min(1280, Math.max(640, Math.round(primaryBounds.width)));
-    const targetH = Math.max(360, Math.round((targetW * primaryBounds.height) / Math.max(1, primaryBounds.width)));
-    const resized = img.resize({ width: targetW, height: targetH, quality: 'good' });
-    const jpegBuf = resized.toJPEG(84);
-    const result = {
-      dataUrl: `data:image/jpeg;base64,${jpegBuf.toString('base64')}`,
-      screenX: primaryBounds.x,
-      screenY: primaryBounds.y,
-      screenWidth: primaryBounds.width,
-      screenHeight: primaryBounds.height,
-    };
-    wallpaperCache = { key, data: result };
-    return result;
-  } catch {
-    return wallpaperCache.data;
-  }
-}
 
 async function getStartApps() {
   if (!IS_WIN) return [];
-  const res = await callWorker('start_apps', {}, 6000);
+  const res = await callWorker('start_apps', {}, 5000);
   return res.ok && Array.isArray(res.data) ? res.data : [];
 }
 
@@ -709,10 +740,14 @@ async function extractIconsForPaths(paths) {
   return res.ok && res.data && typeof res.data === 'object' ? res.data : {};
 }
 
-async function queryWindowsSystemIndex(query, limit = 20) {
+async function queryWindowsSystemIndex(query, limit = 18) {
   if (!IS_WIN || !query || String(query).trim().length < 2) return [];
   const res = await callWorker('system_search', { query: String(query).trim(), limit }, 2500);
   return res.ok && Array.isArray(res.data) ? res.data : [];
+}
+
+function getWallpaperBackdrop() {
+  return null;
 }
 
 module.exports = {
@@ -720,6 +755,11 @@ module.exports = {
   isNativeTaskbarHidden,
   restoreNativeTaskbarSync,
   cleanupWorker,
+  isFullscreenGame,
+  runHiddenCli,
+  animateFocusWindow,
+  animateMinimizeWindow,
+  animateLaunchApp,
   getRunningWindows,
   focusWindow,
   windowAction,

@@ -162,7 +162,7 @@ function parseOfficialUsageOutput(stdout, nowMs) {
   return items;
 }
 
-function fetchOfficialAntigravityQuota(forceRefresh = false) {
+function fetchOfficialAntigravityQuota(forceRefresh = false, windowsNative = null) {
   const now = Date.now();
   if (
     !forceRefresh &&
@@ -183,47 +183,67 @@ function fetchOfficialAntigravityQuota(forceRefresh = false) {
   }
 
   const bin = findAgyBinary();
-  officialInFlight = new Promise((resolve) => {
-    execFile(
-      bin,
-      ['-p', '/usage', '--print-timeout', '15s'],
-      { windowsHide: true, timeout: 16000, maxBuffer: 512 * 1024 },
-      (err, stdout) => {
-        officialInFlight = null;
-        if (err) {
-          resolve({
-            ok: officialQuotaCache.ok && officialQuotaCache.quotas.length > 0,
-            quotas: officialQuotaCache.quotas,
-            fetchedAt: officialQuotaCache.fetchedAt,
-            error: err.message,
-          });
-          return;
-        }
-        const parsed = parseOfficialUsageOutput(stdout, Date.now());
-        if (parsed.length > 0) {
-          officialQuotaCache = {
-            fetchedAt: Date.now(),
-            quotas: parsed,
-            ok: true,
-            error: '',
-          };
-          resolve({
-            ok: true,
-            quotas: parsed,
-            fetchedAt: officialQuotaCache.fetchedAt,
-            cached: false,
-          });
+  officialInFlight = (async () => {
+    try {
+      let stdout = '';
+      let errMsg = '';
+
+      // On Windows, ALWAYS route `agy.exe` through native LiquidWinHost.exe with true
+      // Win32 CREATE_NO_WINDOW (0x08000000) + automatic fullscreen game pause -> ZERO console flash!
+      if (process.platform === 'win32' && windowsNative && typeof windowsNative.runHiddenCli === 'function') {
+        const res = await windowsNative.runHiddenCli(bin, ['-p', '/usage', '--print-timeout', '15s'], 15000);
+        if (res && res.ok) {
+          stdout = String(res.stdout || '');
         } else {
-          resolve({
-            ok: officialQuotaCache.ok && officialQuotaCache.quotas.length > 0,
-            quotas: officialQuotaCache.quotas,
-            fetchedAt: officialQuotaCache.fetchedAt,
-            error: 'Empty usage response',
-          });
+          errMsg = String(res?.error || 'cli failed');
         }
+      } else {
+        const res = await new Promise((resolve) => {
+          execFile(
+            bin,
+            ['-p', '/usage', '--print-timeout', '15s'],
+            { windowsHide: true, timeout: 16000, maxBuffer: 512 * 1024 },
+            (err, out) => resolve({ err, out })
+          );
+        });
+        if (res.err) errMsg = res.err.message;
+        else stdout = String(res.out || '');
       }
-    );
-  });
+
+      if (errMsg) {
+        return {
+          ok: officialQuotaCache.ok && officialQuotaCache.quotas.length > 0,
+          quotas: officialQuotaCache.quotas,
+          fetchedAt: officialQuotaCache.fetchedAt,
+          error: errMsg,
+        };
+      }
+
+      const parsed = parseOfficialUsageOutput(stdout, Date.now());
+      if (parsed.length > 0) {
+        officialQuotaCache = {
+          fetchedAt: Date.now(),
+          quotas: parsed,
+          ok: true,
+          error: '',
+        };
+        return {
+          ok: true,
+          quotas: parsed,
+          fetchedAt: officialQuotaCache.fetchedAt,
+          cached: false,
+        };
+      }
+      return {
+        ok: officialQuotaCache.ok && officialQuotaCache.quotas.length > 0,
+        quotas: officialQuotaCache.quotas,
+        fetchedAt: officialQuotaCache.fetchedAt,
+        error: 'Empty usage response',
+      };
+    } finally {
+      officialInFlight = null;
+    }
+  })();
 
   return officialInFlight;
 }
@@ -428,10 +448,10 @@ function scanAntigravityTranscripts() {
   };
 }
 
-async function scanAntigravityUsage(forceRefresh = false) {
+async function scanAntigravityUsage(forceRefresh = false, windowsNative = null) {
   const now = Date.now();
   const local = scanAntigravityTranscripts();
-  const official = await fetchOfficialAntigravityQuota(Boolean(forceRefresh));
+  const official = await fetchOfficialAntigravityQuota(Boolean(forceRefresh), windowsNative);
   const hasOfficial = official.ok && Array.isArray(official.quotas) && official.quotas.length > 0;
 
   return {

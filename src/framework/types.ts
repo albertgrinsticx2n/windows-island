@@ -350,6 +350,13 @@ export interface WindowBoundsInfo {
   screenHeight: number;
 }
 
+export interface ScreenOriginRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface ElectronIslandBridge {
   isElectron: boolean;
   setIgnoreMouseEvents: (ignore: boolean) => void;
@@ -371,11 +378,15 @@ export interface ElectronIslandBridge {
   onTrayCommand: (listener: (command: string) => void) => () => void;
   onQuotaFeedUpdate: (listener: (payload: unknown) => void) => () => void;
   onWindowBlur: (listener: () => void) => () => void;
+  onGameMode: (listener: (active: boolean) => void) => () => void;
 
   // Windows native shell & media helpers
   setNativeTaskbarHidden: (hidden: boolean) => Promise<boolean>;
   getRunningWindows: () => Promise<RunningWindowInfo[]>;
   focusWindow: (hwnd: number) => Promise<boolean>;
+  animateFocusWindow: (hwnd: number, origin?: ScreenOriginRect) => Promise<boolean>;
+  animateMinimizeWindow: (hwnd: number, origin?: ScreenOriginRect) => Promise<boolean>;
+  animateLaunchApp: (targetPath: string, appId?: string, origin?: ScreenOriginRect) => Promise<boolean>;
   windowAction: (hwnd: number, action: WindowActionKind) => Promise<boolean>;
   getTopProcesses: () => Promise<TopProcessInfo[]>;
   killProcess: (pid: number, processName?: string) => Promise<boolean>;

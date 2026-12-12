@@ -57,6 +57,7 @@ class DesktopBackdropStore {
   private cursorNearGlass = false;
   private cursorResumeTimer: number | null = null;
   private nativeCursorExcluded = false;
+  private pausedForGame = false;
 
   init() {
     if (this.initialized || typeof window === 'undefined' || !desktopBridge.isElectron) return;
@@ -91,11 +92,42 @@ class DesktopBackdropStore {
     void desktopBridge.getWindowBounds().then(applyBounds);
     desktopBridge.onWindowBounds(applyBounds);
 
+    // Pause WGC live desktop capture cleanly whenever user enters a fullscreen DirectX/Vulkan game
+    desktopBridge.onGameMode((inGame) => {
+      if (inGame) {
+        this.pauseForFullscreenGame();
+      } else {
+        this.resumeAfterFullscreenGame();
+      }
+    });
+
+    void this.startLiveCapture();
+  }
+
+  private pauseForFullscreenGame() {
+    if (this.pausedForGame) return;
+    this.pausedForGame = true;
+    this.clearScreenshotTimer();
+    if (this.state.liveStream) {
+      this.state.liveStream.getTracks().forEach((t) => t.stop());
+    }
+    void desktopBridge.setContentProtection(false);
+    this.state = {
+      ...this.state,
+      mode: 'none',
+      liveStream: null,
+    };
+    this.emit();
+  }
+
+  private resumeAfterFullscreenGame() {
+    if (!this.pausedForGame) return;
+    this.pausedForGame = false;
     void this.startLiveCapture();
   }
 
   async startLiveCapture(): Promise<boolean> {
-    if (typeof window === 'undefined' || !desktopBridge.isElectron) return false;
+    if (typeof window === 'undefined' || !desktopBridge.isElectron || this.pausedForGame) return false;
     if (this.state.mode === 'live' && this.state.liveStream) return true;
     if (this.startingPromise) return this.startingPromise;
 
