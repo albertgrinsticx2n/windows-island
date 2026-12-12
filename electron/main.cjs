@@ -31,6 +31,7 @@ let feedWatcher = null;
 let webhookServer = null;
 let gameGuardTimer = null;
 let hiddenForGame = false;
+let capturePausedForGame = false;
 
 function getDataDir() {
   const dir = path.join(app.getPath('userData'), 'liquid-island-data');
@@ -108,7 +109,7 @@ function createTrayIcon() {
  */
 let currentLayoutState = {
   mode: 'compact',
-  placement: 'bottom',
+  placement: 'top',
   needsFullHeight: false,
 };
 let lastAppliedRect = null;
@@ -121,11 +122,9 @@ function computeOverlayBounds(state = currentLayoutState) {
   const maxSafeW = Math.max(460, width - 24);
   const maxSafeH = Math.max(360, height - 8);
 
-  // Keep ONE rock-steady pre-allocated overlay HWND for BOTH Dock & Expanded Hub!
-  // Wide enough for a full macOS Dock (pinned apps + open apps + AI/Search/Clock + wave magnification)
-  // and tall enough for the Liquid Glass Hub blooming smoothly upward above the Dock with ZERO setBounds lag.
-  let winWidth = Math.min(1080, maxSafeW);
-  let winHeight = Math.min(650, maxSafeH);
+  // Lean rock-steady pre-allocated HWND centered at top (860x580 -> 29% less VRAM, 0 setBounds on click!)
+  let winWidth = Math.min(860, maxSafeW);
+  let winHeight = Math.min(580, maxSafeH);
 
   if (state.needsFullHeight) {
     winWidth = Math.min(980, maxSafeW);
@@ -227,9 +226,9 @@ function createWindow() {
   mainWindow.removeMenu();
   mainWindow.on('page-title-updated', (e) => e.preventDefault());
 
-  // Float cleanly above normal windows on Windows desktop
-  mainWindow.setAlwaysOnTop(true, 'screen-saver');
-  mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // Use normal 'floating' level (NEVER 'screen-saver' or visibleOnFullScreen:true!)
+  // so Windows DirectFlip / MPO stays intact and fullscreen games like League of Legends NEVER crash!
+  mainWindow.setAlwaysOnTop(true, 'floating');
 
   // Start click-through outside interactive regions; renderer toggles dynamically
   mainWindow.setIgnoreMouseEvents(true, { forward: true });
@@ -237,7 +236,7 @@ function createWindow() {
   mainWindow.webContents.once('did-finish-load', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.showInactive();
-      mainWindow.setAlwaysOnTop(true, 'screen-saver');
+      mainWindow.setAlwaysOnTop(true, 'floating');
       emitWindowBounds(mainWindow);
     }
   });
@@ -283,7 +282,7 @@ function createTray() {
       click: () => {
         if (!mainWindow) return;
         if (!mainWindow.isVisible()) mainWindow.show();
-        mainWindow.setAlwaysOnTop(true, 'screen-saver');
+        mainWindow.setAlwaysOnTop(true, 'floating');
         mainWindow.setFocusable(true);
         mainWindow.focus();
         mainWindow.webContents.send('island:tray-command', 'open-search');
@@ -335,7 +334,7 @@ function createTray() {
   tray.on('click', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (!mainWindow.isVisible()) mainWindow.show();
-    mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    mainWindow.setAlwaysOnTop(true, 'floating');
     mainWindow.focus();
     mainWindow.webContents.send('island:tray-command', 'toggle-expand');
   });
@@ -498,7 +497,7 @@ ipcMain.handle('island:animate-minimize', (_event, { hwnd, origin } = {}) => {
 });
 
 ipcMain.handle('island:animate-launch', (_event, { path: targetPath, appId, origin } = {}) => {
-  return windowsNative.animateLaunchApp(targetPath, appId, origin);
+  return windowsNative.animateLaunchApp(targetPath, appId, origin, shell);
 });
 
 ipcMain.handle('island:window-action', (_event, { hwnd, action }) => {
@@ -655,7 +654,7 @@ if (!gotSingleInstanceLock) {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (!mainWindow.isVisible()) mainWindow.show();
     positionWindowOverlay(mainWindow);
-    mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    mainWindow.setAlwaysOnTop(true, 'floating');
     mainWindow.setFocusable(true);
     mainWindow.focus();
     mainWindow.webContents.send('island:tray-command', 'expand');
@@ -687,24 +686,28 @@ if (!gotSingleInstanceLock) {
       }
     });
 
-    // Fullscreen DirectX/Vulkan Game Protection Guard (every 2.5s via 3.4MB native winexe):
-    // Automatically hides overlay & suspends WGC capture when a fullscreen game is active so
-    // Liquid Island can NEVER interrupt, alt-tab, or crash any game!
+    // Two-Tier Game & Anti-Cheat Protection Guard (every 2.5s via 3.4MB native winexe):
+    // - Tier 1 (Game lobby like LeagueClient/WeGame running): immediately pause WGC desktop capture
+    //   so DirectX/Vanguard match launch NEVER hits GPU capture contention!
+    // - Tier 2 (Active game match like League of Legends.exe or exclusive D3D fullscreen):
+    //   hide overlay & pause capture completely until match finishes!
     gameGuardTimer = setInterval(async () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       try {
-        const inGame = await windowsNative.isFullscreenGame();
-        if (inGame && !hiddenForGame) {
+        const guard = await windowsNative.getGameGuardState();
+        if (guard.pauseCapture !== capturePausedForGame) {
+          capturePausedForGame = guard.pauseCapture;
+          try { mainWindow.webContents.send('island:game-mode', guard.pauseCapture); } catch {}
+        }
+        if (guard.hideOverlay && !hiddenForGame) {
           hiddenForGame = true;
-          try { mainWindow.webContents.send('island:game-mode', true); } catch {}
           if (mainWindow.isVisible()) {
             mainWindow.hide();
           }
-        } else if (!inGame && hiddenForGame) {
+        } else if (!guard.hideOverlay && hiddenForGame) {
           hiddenForGame = false;
           mainWindow.showInactive();
-          mainWindow.setAlwaysOnTop(true, 'screen-saver');
-          try { mainWindow.webContents.send('island:game-mode', false); } catch {}
+          mainWindow.setAlwaysOnTop(true, 'floating');
         }
       } catch {
         // Non-fatal
@@ -719,7 +722,7 @@ if (!gotSingleInstanceLock) {
     globalShortcut.register('Alt+Shift+I', () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       if (!mainWindow.isVisible()) mainWindow.show();
-      mainWindow.setAlwaysOnTop(true, 'screen-saver');
+      mainWindow.setAlwaysOnTop(true, 'floating');
       mainWindow.setFocusable(true);
       mainWindow.focus();
       mainWindow.webContents.send('island:tray-command', 'toggle-expand');
@@ -729,7 +732,7 @@ if (!gotSingleInstanceLock) {
     const triggerSearch = () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       if (!mainWindow.isVisible()) mainWindow.show();
-      mainWindow.setAlwaysOnTop(true, 'screen-saver');
+      mainWindow.setAlwaysOnTop(true, 'floating');
       mainWindow.setFocusable(true);
       mainWindow.focus();
       mainWindow.webContents.send('island:tray-command', 'open-search');

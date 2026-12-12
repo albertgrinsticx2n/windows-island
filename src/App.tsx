@@ -23,7 +23,7 @@ pluginRegistry.register(weatherPlugin);
 pluginRegistry.register(lyricsPlugin);
 pluginRegistry.register(liveActivitiesPlugin);
 
-const ISLAND_PLACEMENT_KEY = 'island_placement_v2';
+const ISLAND_PLACEMENT_KEY = 'island_placement_v3';
 
 /**
  * Connects background plugin events (e.g. automatic quota reset) to Island Toasts (Z-Layer 20).
@@ -114,7 +114,7 @@ const UnifiedIslandDesktop: React.FC<{
   onToggleWallpaper: () => void;
 }> = ({ wallpaper, onToggleWallpaper }) => {
   const { pluginCtx } = useIsland();
-  const [placement, setPlacement] = useState<TaskbarDockPosition>('bottom');
+  const [placement, setPlacement] = useState<TaskbarDockPosition>('top');
 
   useEffect(() => {
     let mounted = true;

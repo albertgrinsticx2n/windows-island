@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -11,38 +11,29 @@ import {
   ArrowLeft,
   ArrowRight,
   CloudSun,
-  Cpu,
   ExternalLink,
   FolderOpen,
-  LayoutGrid,
-  Minimize2,
-  Music2,
-  Pin,
   Plus,
   Search,
-  Skull,
   Trash2,
-  X,
 } from 'lucide-react';
 import { desktopBridge } from '../bridge/desktopBridge';
 import { LiquidGlassSurface } from '../components/LiquidGlassSurface';
 import type {
+  IslandPlugin,
   IslandPluginContext,
   PinnedDockApp,
   RunningWindowInfo,
   TaskbarDockPosition,
 } from '../types';
 import { useDesktopSystem } from '../../plugins/desktop-hub';
-import { useQuotaStore } from '../../plugins/ai-quota/quotaStore';
 import { useWeatherStore } from '../../plugins/weather';
-import { useLyricsStore } from '../../plugins/lyrics';
-import { useLiveActivities } from '../LiveActivityBus';
 import { AppIconTile } from './PinnedAppPickerSheet';
-import { getElementPhysicalScreenRect, pinnedAppsStore, usePinnedDockApps } from './pinnedAppsStore';
+import { pinnedAppsStore, usePinnedDockApps } from './pinnedAppsStore';
 
-const BASE_ICON_PX = 42;
-const MAX_ICON_PX = 60;
-const MAG_RADIUS_PX = 128;
+const BASE_ICON_PX = 30;
+const MAX_ICON_PX = 40;
+const MAG_RADIUS_PX = 86;
 
 interface HoveredDockTip {
   id: string;
@@ -53,10 +44,10 @@ interface HoveredDockTip {
 }
 
 /**
- * Single macOS Dock icon slot with genuine continuous parabolic wave magnification
- * driven purely by Framer Motion MotionValues (180fps, ZERO React re-renders during mouse sweep!).
+ * Compact macOS-style Dock icon slot embedded right inside the Top Dynamic Island,
+ * featuring smooth parabolic hover magnification (180fps MotionValues, 0 React renders on sweep).
  */
-const MacDockSlot: React.FC<{
+const CompactDockSlot: React.FC<{
   mouseX: MotionValue<number>;
   placement: TaskbarDockPosition;
   bouncing?: boolean;
@@ -93,16 +84,16 @@ const MacDockSlot: React.FC<{
   const rawSize = useTransform(
     distance,
     [-MAG_RADIUS_PX, -MAG_RADIUS_PX * 0.5, 0, MAG_RADIUS_PX * 0.5, MAG_RADIUS_PX],
-    [BASE_ICON_PX, 49, MAX_ICON_PX, 49, BASE_ICON_PX]
+    [BASE_ICON_PX, 34, MAX_ICON_PX, 34, BASE_ICON_PX]
   );
   const rawLift = useTransform(
     distance,
     [-MAG_RADIUS_PX, -MAG_RADIUS_PX * 0.5, 0, MAG_RADIUS_PX * 0.5, MAG_RADIUS_PX],
-    placement === 'bottom' ? [0, -4.5, -10.5, -4.5, 0] : [0, 4.5, 10.5, 4.5, 0]
+    placement === 'bottom' ? [0, -2.5, -5.5, -2.5, 0] : [0, 2.5, 5.5, 2.5, 0]
   );
 
-  const size = useSpring(rawSize, { mass: 0.14, stiffness: 340, damping: 23 });
-  const liftY = useSpring(rawLift, { mass: 0.14, stiffness: 340, damping: 23 });
+  const size = useSpring(rawSize, { mass: 0.14, stiffness: 360, damping: 24 });
+  const liftY = useSpring(rawLift, { mass: 0.14, stiffness: 360, damping: 24 });
 
   return (
     <motion.button
@@ -126,13 +117,13 @@ const MacDockSlot: React.FC<{
       animate={
         bouncing
           ? {
-              scale: [1, 1.12, 0.94, 1.06, 1],
-              translateY: placement === 'bottom' ? [0, -10, 0, -5, 0] : [0, 10, 0, 5, 0],
+              scale: [1, 1.15, 0.94, 1.06, 1],
+              translateY: placement === 'bottom' ? [0, -6, 0] : [0, 6, 0],
             }
           : { scale: 1, translateY: 0 }
       }
       whileTap={{ scale: 0.88 }}
-      transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
       style={{
         position: 'relative',
         width: size,
@@ -146,9 +137,7 @@ const MacDockSlot: React.FC<{
         justifyContent: 'center',
         cursor: 'pointer',
         flexShrink: 0,
-        alignSelf: placement === 'bottom' ? 'flex-end' : 'flex-start',
-        marginBottom: placement === 'bottom' ? 8 : 0,
-        marginTop: placement === 'top' ? 8 : 0,
+        alignSelf: 'center',
         willChange: 'width, height, transform',
       }}
     >
@@ -156,10 +145,10 @@ const MacDockSlot: React.FC<{
         style={{
           width: '100%',
           height: '100%',
-          borderRadius: '26%',
-          background: 'rgba(255, 255, 255, 0.12)',
-          border: '1px solid rgba(255, 255, 255, 0.24)',
-          boxShadow: '0 4px 12px -3px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.38)',
+          borderRadius: 9,
+          background: 'rgba(255, 255, 255, 0.10)',
+          border: '1px solid rgba(255, 255, 255, 0.20)',
+          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.28)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -169,23 +158,18 @@ const MacDockSlot: React.FC<{
         {children}
       </div>
 
-      {/* Authentic macOS Dock Running App Indicator Dot */}
       {runningState !== 'none' && (
         <span
           style={{
             position: 'absolute',
-            ...(placement === 'bottom' ? { bottom: -6 } : { top: -6 }),
+            bottom: -4,
             left: '50%',
             transform: 'translateX(-50%)',
-            width: runningState === 'active' ? 11 : 4.5,
-            height: 4,
+            width: runningState === 'active' ? 9 : 4,
+            height: 3,
             borderRadius: 999,
-            background: runningState === 'active' ? '#38bdf8' : 'rgba(255, 255, 255, 0.86)',
-            boxShadow:
-              runningState === 'active'
-                ? '0 0 8px rgba(56, 189, 248, 0.95)'
-                : '0 0 4px rgba(255, 255, 255, 0.5)',
-            transition: 'width 0.18s ease',
+            background: runningState === 'active' ? '#38bdf8' : 'rgba(255, 255, 255, 0.84)',
+            boxShadow: runningState === 'active' ? '0 0 6px rgba(56, 189, 248, 0.9)' : 'none',
             pointerEvents: 'none',
           }}
         />
@@ -194,33 +178,31 @@ const MacDockSlot: React.FC<{
   );
 };
 
-const DockDivider: React.FC = () => (
-  <div
-    aria-hidden="true"
-    style={{
-      width: 1,
-      height: 34,
-      margin: '0 4px',
-      background: 'linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.32), transparent)',
-      flexShrink: 0,
-      alignSelf: 'center',
-    }}
-  />
-);
-
+/**
+ * Unified Top Dynamic Island + Embedded macOS-Style Quick-Launch Dock Strip.
+ *
+ * Preserves instant first-glance readability of live AI Quota / Weather / Lyrics / Live Activities
+ * at top-center while seamlessly integrating a compact parabolic-magnification software Dock strip.
+ */
 export const MacLiquidDock: React.FC<{
   placement: TaskbarDockPosition;
+  activePlugin: IslandPlugin;
   pluginCtx: IslandPluginContext;
+  onCyclePlugin: (delta: 1 | -1) => void;
   onOpenPinnedPicker: () => void;
   onOpenContextMenu: (e: React.MouseEvent) => void;
-}> = ({ placement, pluginCtx, onOpenPinnedPicker, onOpenContextMenu }) => {
-  const mouseX = useMotionValue(Infinity);
+}> = ({
+  placement,
+  activePlugin,
+  pluginCtx,
+  onCyclePlugin,
+  onOpenPinnedPicker,
+  onOpenContextMenu,
+}) => {
+  const dockMouseX = useMotionValue(Infinity);
   const pinnedApps = usePinnedDockApps();
   const { windows: runningWindows, now, store: desktopStore } = useDesktopSystem();
-  const { providers } = useQuotaStore();
   const { weather } = useWeatherStore();
-  const lyricsSnap = useLyricsStore();
-  const { primaryActivity } = useLiveActivities();
 
   const [bouncingId, setBouncingId] = useState<string | null>(null);
   const [hoveredTip, setHoveredTip] = useState<HoveredDockTip | null>(null);
@@ -229,39 +211,8 @@ export const MacLiquidDock: React.FC<{
     setBouncingId(id);
     window.setTimeout(() => {
       setBouncingId((curr) => (curr === id ? null : curr));
-    }, 480);
+    }, 420);
   };
-
-  // Deduplicated currently open desktop apps NOT already in pinnedApps (macOS Dock right-hand "Open Apps" zone!)
-  const unpinnedRunningApps = useMemo(() => {
-    const out: RunningWindowInfo[] = [];
-    const seenProc = new Set<string>();
-    for (const w of runningWindows) {
-      const pKey = (w.processName || '').trim().toLowerCase();
-      if (!pKey || seenProc.has(pKey)) continue;
-      // Skip if already represented by a pinned Dock app
-      const coveredByPinned = pinnedApps.some((app) => {
-        const match = pinnedAppsStore.findRunningWindow(app, [w]);
-        return Boolean(match);
-      });
-      if (coveredByPinned) continue;
-      seenProc.add(pKey);
-      out.push(w);
-      if (out.length >= 4) break;
-    }
-    return out;
-  }, [runningWindows, pinnedApps]);
-
-  // Compute primary AI quota percentage for the live AI ring icon on the Dock
-  const primaryQuotaPct = useMemo(() => {
-    const ag = providers.find((p) => p.id === 'antigravity') ?? providers[0];
-    if (!ag || ag.models.length === 0) return 100;
-    const m = ag.models[0];
-    return m.limit > 0 ? Math.max(0, Math.min(100, Math.round((m.remaining / m.limit) * 100))) : 100;
-  }, [providers]);
-
-  const quotaRingColor =
-    primaryQuotaPct <= 20 ? '#f87171' : primaryQuotaPct <= 50 ? '#fbbf24' : '#38bdf8';
 
   const clockText = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const tempRounded = Math.round(weather.current.temp);
@@ -274,7 +225,6 @@ export const MacLiquidDock: React.FC<{
   ) => {
     e.preventDefault();
     e.stopPropagation();
-    const btnEl = e.currentTarget;
     pluginCtx.openContextMenu({
       x: e.clientX,
       y: e.clientY,
@@ -284,11 +234,11 @@ export const MacLiquidDock: React.FC<{
           id: 'dock-open',
           label: runningWin
             ? runningWin.isActive && !runningWin.isMinimized
-              ? `收回 ${app.name}`
-              : `展开 ${app.name}`
+              ? `最小化 ${app.name}`
+              : `切换至 ${app.name}`
             : `启动 ${app.name}`,
           icon: <ExternalLink size={13} color="#38bdf8" />,
-          onSelect: () => void pinnedAppsStore.activateOrLaunch(app, runningWindows, btnEl),
+          onSelect: () => void pinnedAppsStore.activateOrLaunch(app, runningWindows),
         },
         ...(runningWin
           ? [
@@ -296,7 +246,7 @@ export const MacLiquidDock: React.FC<{
                 id: 'dock-new-win',
                 label: '新开一个窗口',
                 icon: <Plus size={13} />,
-                onSelect: () => void pinnedAppsStore.launchAppDirect(app, btnEl),
+                onSelect: () => void pinnedAppsStore.launchAppDirect(app),
               },
             ]
           : []),
@@ -327,17 +277,17 @@ export const MacLiquidDock: React.FC<{
         },
         {
           id: 'dock-unpin',
-          label: '从程序坞移除',
+          label: '取消固定',
           icon: <Trash2 size={13} />,
           danger: true,
           onSelect: () => {
             void pinnedAppsStore.unpinApp(app.id);
-            pluginCtx.pushToast({ title: `已从 Dock 移除 ${app.name}`, accentColor: '#94a3b8' });
+            pluginCtx.pushToast({ title: `已取消固定 ${app.name}`, accentColor: '#94a3b8' });
           },
         },
         {
           id: 'dock-picker',
-          label: '添加 / 管理程序坞软件...',
+          label: '添加 / 管理快捷软件...',
           icon: <Plus size={13} color="#34d399" />,
           dividerBefore: true,
           onSelect: onOpenPinnedPicker,
@@ -346,120 +296,51 @@ export const MacLiquidDock: React.FC<{
     });
   };
 
-  const openRunningContextMenu = (e: React.MouseEvent<HTMLButtonElement>, win: RunningWindowInfo) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const btnEl = e.currentTarget;
-    const friendly = win.displayName || win.processName;
-    pluginCtx.openContextMenu({
-      x: e.clientX,
-      y: e.clientY,
-      anchor: placement === 'bottom' ? 'pill-bottom' : 'pill-top',
-      items: [
-        {
-          id: 'run-focus',
-          label: win.isActive && !win.isMinimized ? '最小化回程序坞' : `展开 ${friendly}`,
-          icon: win.isActive && !win.isMinimized ? <Minimize2 size={13} /> : <ExternalLink size={13} color="#38bdf8" />,
-          onSelect: () => void desktopStore.runWindowAction(win.id, 'toggle_focus', btnEl),
-        },
-        ...(win.exePath
-          ? [
-              {
-                id: 'run-pin',
-                label: '在程序坞中保留',
-                icon: <Pin size={13} color="#34d399" />,
-                onSelect: async () => {
-                  const res = await pinnedAppsStore.pinApp({
-                    name: friendly,
-                    path: win.exePath!,
-                    processHint: win.processName,
-                    iconPath: win.exePath!,
-                    iconDataUrl: win.iconDataUrl,
-                  });
-                  pluginCtx.pushToast({
-                    title: res.ok ? `已将 ${friendly} 固定到 Dock` : 'Dock 快捷方式已达上限 (10)',
-                    accentColor: res.ok ? '#34d399' : '#f59e0b',
-                  });
-                },
-              },
-            ]
-          : []),
-        {
-          id: 'run-close',
-          label: `关闭 ${friendly}`,
-          icon: <X size={13} color="#fb923c" />,
-          dividerBefore: true,
-          onSelect: () => void desktopStore.runWindowAction(win.id, 'close'),
-        },
-        ...(win.pid && win.pid > 4
-          ? [
-              {
-                id: 'run-kill',
-                label: `强制结束 ${friendly}`,
-                icon: <Skull size={13} />,
-                danger: true,
-                onSelect: () => {
-                  pluginCtx.confirm({
-                    title: `强制结束 ${friendly}？`,
-                    message: '将立即终止该应用的全部进程，未保存的数据可能会丢失。',
-                    confirmLabel: '强制结束',
-                    danger: true,
-                    onConfirm: () => void desktopStore.killProcess(win.pid!, win.processName),
-                  });
-                },
-              },
-            ]
-          : []),
-      ],
-    });
-  };
-
   return (
     <>
-      {/* macOS Floating Liquid Glass Label Pill directly aligned above/below hovered Dock icon */}
+      {/* Per-icon floating glass tooltip centered directly under/above the hovered Dock icon */}
       <AnimatePresence>
         {hoveredTip && (
           <motion.div
             key={hoveredTip.id}
-            initial={{ opacity: 0, y: placement === 'bottom' ? 6 : -6, scale: 0.92 }}
+            initial={{ opacity: 0, y: placement === 'bottom' ? 5 : -5, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: placement === 'bottom' ? 4 : -4, scale: 0.94 }}
+            exit={{ opacity: 0, y: placement === 'bottom' ? 3 : -3, scale: 0.96 }}
             transition={{ duration: 0.12 }}
             style={{
               position: 'fixed',
               left: hoveredTip.centerX,
-              ...(placement === 'bottom' ? { bottom: 84 } : { top: 84 }),
+              ...(placement === 'bottom' ? { bottom: 64 } : { top: 64 }),
               transform: 'translateX(-50%)',
               zIndex: 25,
               pointerEvents: 'none',
-              padding: '4px 11px',
-              borderRadius: 10,
-              background: 'rgba(18, 20, 24, 0.86)',
-              border: '1px solid rgba(255, 255, 255, 0.24)',
-              boxShadow: '0 8px 20px -4px rgba(0, 0, 0, 0.5)',
+              padding: '4px 10px',
+              borderRadius: 9,
+              background: 'rgba(16, 18, 22, 0.90)',
+              border: '1px solid rgba(255, 255, 255, 0.22)',
+              boxShadow: '0 6px 16px -4px rgba(0, 0, 0, 0.48)',
               color: 'rgba(255, 255, 255, 0.97)',
-              fontSize: 12,
+              fontSize: 11.5,
               fontWeight: 600,
               whiteSpace: 'nowrap',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 5,
             }}
           >
             {hoveredTip.running && (
               <span
                 style={{
-                  width: 5.5,
-                  height: 5.5,
+                  width: 5,
+                  height: 5,
                   borderRadius: 999,
                   background: '#34d399',
-                  boxShadow: '0 0 6px rgba(52, 211, 153, 0.85)',
                 }}
               />
             )}
             <span>{hoveredTip.label}</span>
             {hoveredTip.sub && (
-              <span style={{ fontSize: 10.5, color: 'rgba(220, 224, 232, 0.68)', fontWeight: 400 }}>
+              <span style={{ fontSize: 10, color: 'rgba(220, 224, 232, 0.65)', fontWeight: 400 }}>
                 {hoveredTip.sub}
               </span>
             )}
@@ -467,340 +348,248 @@ export const MacLiquidDock: React.FC<{
         )}
       </AnimatePresence>
 
-      {/* Main macOS Liquid Glass Dock Container (overflow: visible so magnified icons soar above the crystal tray!) */}
+      {/* Main Top Dynamic Island Capsule with Embedded Quick-Launch Dock Strip */}
       <div
         data-island-interactive="true"
-        onPointerMove={(e) => mouseX.set(e.clientX)}
-        onPointerLeave={() => {
-          mouseX.set(Infinity);
-          setHoveredTip(null);
-        }}
         onContextMenu={onOpenContextMenu}
+        onWheel={(e) => {
+          if (pluginCtx.mode !== 'expanded') {
+            e.preventDefault();
+            onCyclePlugin(e.deltaY > 0 ? 1 : -1);
+          }
+        }}
         style={{
           position: 'relative',
-          height: 60,
+          height: 46,
           display: 'inline-flex',
-          alignItems: placement === 'bottom' ? 'flex-end' : 'flex-start',
+          alignItems: 'center',
           pointerEvents: 'auto',
           overflow: 'visible',
         }}
       >
-        {/* True WebGL2 GLSL Real-Time Liquid Glass Dock Tray (SDF-clipped curved crystal with Snell refraction!) */}
         <LiquidGlassSurface
-          bevelWidth={23}
-          frostRadius={1.5}
+          bevelWidth={20}
+          frostRadius={2.6}
+          accentColor={activePlugin.accentColor}
           style={{
-            height: 60,
-            borderRadius: 21,
-            padding: '0 12px',
+            height: 46,
+            borderRadius: 23,
+            padding: '0 10px 0 13px',
             display: 'inline-flex',
-            alignItems: placement === 'bottom' ? 'flex-end' : 'flex-start',
+            alignItems: 'center',
             overflow: 'visible',
           }}
         >
           <div
             style={{
-              height: 60,
+              height: 46,
               display: 'inline-flex',
-              alignItems: placement === 'bottom' ? 'flex-end' : 'flex-start',
-              gap: 7,
+              alignItems: 'center',
+              gap: 8,
               overflow: 'visible',
             }}
           >
-            {/* 1. Pinned Favorite Software Icons (macOS Dock Main App Row) */}
-            {pinnedApps.map((app, idx) => {
-              const runningWin = pinnedAppsStore.findRunningWindow(app, runningWindows);
-              const runState: 'none' | 'running' | 'active' = runningWin
-                ? runningWin.isActive && !runningWin.isMinimized
-                  ? 'active'
-                  : 'running'
-                : 'none';
-              return (
-                <MacDockSlot
-                  key={app.id}
-                  mouseX={mouseX}
-                  placement={placement}
-                  bouncing={bouncingId === app.id}
-                  runningState={runState}
-                  tipId={app.id}
-                  tipLabel={app.name}
-                  tipSub={runState === 'active' ? '点击收回' : runState === 'running' ? '点击展开' : undefined}
-                  onHoverTip={setHoveredTip}
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    const btnEl = e.currentTarget;
-                    triggerBounce(app.id);
-                    const outcome = await pinnedAppsStore.activateOrLaunch(app, runningWindows, btnEl);
-                    if (outcome === 'failed') {
-                      pluginCtx.pushToast({
-                        title: `无法启动 ${app.name}`,
-                        subtitle: '请右键从程序坞移除后重新添加',
-                        accentColor: '#f87171',
-                      });
-                    } else {
-                      window.setTimeout(() => void desktopStore.pollAll(), 450);
-                    }
-                  }}
-                  onContextMenu={(e) => openPinnedContextMenu(e, app, idx, runningWin)}
-                >
-                  <AppIconTile name={app.name} iconDataUrl={app.iconDataUrl} size={32} />
-                </MacDockSlot>
-              );
-            })}
-
-            {/* "+" Add App to Dock Icon */}
-            <MacDockSlot
-              mouseX={mouseX}
-              placement={placement}
-              tipId="dock-add-btn"
-              tipLabel="添加软件到程序坞"
-              onHoverTip={setHoveredTip}
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenPinnedPicker();
+            {/* Zone 1: Original Glanceable Live Module Telemetry (AI Quota / Weather / Lyrics / Live Activity) */}
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label={`展开或收起 ${activePlugin.name}`}
+              title="点击展开/收起灵动岛 · 滚轮切换模块"
+              onClick={() => (pluginCtx.mode === 'expanded' ? pluginCtx.collapse() : pluginCtx.expand())}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  if (pluginCtx.mode === 'expanded') pluginCtx.collapse();
+                  else pluginCtx.expand();
+                }
               }}
-            >
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'linear-gradient(145deg, rgba(255,255,255,0.16), rgba(255,255,255,0.04))',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <Plus size={20} strokeWidth={2.2} />
-              </div>
-            </MacDockSlot>
-
-            {/* 2. Live Open Apps Zone (auto-appears when unpinned desktop apps are running, just like macOS!) */}
-            {unpinnedRunningApps.length > 0 && (
-              <>
-                <DockDivider />
-                {unpinnedRunningApps.map((win) => {
-                  const friendly = win.displayName || win.processName;
-                  const runState: 'running' | 'active' =
-                    win.isActive && !win.isMinimized ? 'active' : 'running';
-                  return (
-                    <MacDockSlot
-                      key={`run_${win.id}`}
-                      mouseX={mouseX}
-                      placement={placement}
-                      bouncing={bouncingId === `run_${win.id}`}
-                      runningState={runState}
-                      tipId={`run_${win.id}`}
-                      tipLabel={friendly}
-                      tipSub={runState === 'active' ? '运行中 · 点击收回' : '运行中'}
-                      onHoverTip={setHoveredTip}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const btnEl = e.currentTarget;
-                        triggerBounce(`run_${win.id}`);
-                        void desktopStore.runWindowAction(win.id, 'toggle_focus', btnEl);
-                      }}
-                      onContextMenu={(e) => openRunningContextMenu(e, win)}
-                    >
-                      <AppIconTile name={friendly} iconDataUrl={win.iconDataUrl} size={32} />
-                    </MacDockSlot>
-                  );
-                })}
-              </>
-            )}
-
-            {/* 3. Smart Liquid Island Modules Wing: AI Quota Ring + Spotlight Search + Control Hub */}
-            <DockDivider />
-
-            {/* AI Quota Live Ring Icon */}
-            <MacDockSlot
-              mouseX={mouseX}
-              placement={placement}
-              tipId="mod-ai-quota"
-              tipLabel="AI 额度监控"
-              tipSub={`剩余 ${primaryQuotaPct}%`}
-              onHoverTip={setHoveredTip}
-              onClick={(e) => {
-                e.stopPropagation();
-                pluginCtx.setActivePlugin('ai-quota');
-                pluginCtx.expand();
-              }}
-            >
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  position: 'relative',
-                  background: 'linear-gradient(145deg, rgba(15, 23, 42, 0.55), rgba(30, 41, 59, 0.35))',
-                }}
-              >
-                <svg width="34" height="34" viewBox="0 0 34 34" style={{ transform: 'rotate(-90deg)' }}>
-                  <circle
-                    cx="17"
-                    cy="17"
-                    r="13"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.16)"
-                    strokeWidth="2.8"
-                  />
-                  <circle
-                    cx="17"
-                    cy="17"
-                    r="13"
-                    fill="none"
-                    stroke={quotaRingColor}
-                    strokeWidth="2.8"
-                    strokeLinecap="round"
-                    strokeDasharray={2 * Math.PI * 13}
-                    strokeDashoffset={(2 * Math.PI * 13 * (100 - primaryQuotaPct)) / 100}
-                  />
-                </svg>
-                <span
-                  className="tabular-nums"
-                  style={{
-                    position: 'absolute',
-                    fontSize: 9.5,
-                    fontWeight: 700,
-                    color: '#ffffff',
-                  }}
-                >
-                  {primaryQuotaPct}
-                </span>
-              </div>
-            </MacDockSlot>
-
-            {/* Spotlight Search Icon (Alt+Space) */}
-            <MacDockSlot
-              mouseX={mouseX}
-              placement={placement}
-              tipId="mod-search"
-              tipLabel="聚合搜索"
-              tipSub="Alt+Space"
-              onHoverTip={setHoveredTip}
-              onClick={(e) => {
-                e.stopPropagation();
-                pluginCtx.setActivePlugin('spotlight-search');
-                pluginCtx.expand();
-              }}
-            >
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'linear-gradient(145deg, rgba(56, 189, 248, 0.36), rgba(99, 102, 241, 0.28))',
-                  color: '#ffffff',
-                }}
-              >
-                <Search size={19} strokeWidth={2.2} />
-              </div>
-            </MacDockSlot>
-
-            {/* Desktop Windows & Processes Hub Icon */}
-            <MacDockSlot
-              mouseX={mouseX}
-              placement={placement}
-              tipId="mod-desktop"
-              tipLabel="窗口 · 进程 · 控制中心"
-              tipSub={`${runningWindows.length} 窗口`}
-              onHoverTip={setHoveredTip}
-              onClick={(e) => {
-                e.stopPropagation();
-                pluginCtx.setActivePlugin('desktop-hub');
-                pluginCtx.expand();
-              }}
-            >
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'linear-gradient(145deg, rgba(129, 140, 248, 0.36), rgba(168, 85, 247, 0.28))',
-                  color: '#ffffff',
-                }}
-              >
-                <LayoutGrid size={19} strokeWidth={2.1} />
-              </div>
-            </MacDockSlot>
-
-            {/* Live Weather + Clock + Lyrics/Activity Glance Capsule right on the Dock */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                pluginCtx.expand();
-              }}
-              onMouseEnter={(e) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                setHoveredTip({
-                  id: 'dock-clock',
-                  label: lyricsSnap.isPlaying
-                    ? `正在播放 · ${lyricsSnap.title}`
-                    : primaryActivity
-                      ? `${primaryActivity.title} · ${primaryActivity.statusText}`
-                      : '展开液态玻璃控制中心',
-                  sub: '右键设置材质与停靠',
-                  centerX: r.left + r.width / 2,
-                });
-              }}
-              onMouseLeave={() => setHoveredTip(null)}
               style={{
-                height: 42,
-                padding: '0 11px',
-                borderRadius: 13,
-                border: '1px solid rgba(255, 255, 255, 0.22)',
-                background: 'rgba(255, 255, 255, 0.10)',
-                color: 'var(--text-primary)',
-                display: 'inline-flex',
-                flexDirection: 'column',
+                minWidth: 196,
+                maxWidth: 256,
+                height: '100%',
+                display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                gap: 1,
                 cursor: 'pointer',
+                overflow: 'hidden',
                 flexShrink: 0,
-                alignSelf: 'center',
-                marginLeft: 2,
               }}
             >
-              <span
-                className="tabular-nums"
-                style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.05, letterSpacing: '-0.01em' }}
+              <div style={{ width: '100%', minWidth: 0 }}>
+                {activePlugin.renderCompact(pluginCtx)}
+              </div>
+            </div>
+
+            {/* Zone 2: Integrated Compact macOS-Style Quick-Launch Software Dock Strip */}
+            <div
+              onPointerMove={(e) => dockMouseX.set(e.clientX)}
+              onPointerLeave={() => {
+                dockMouseX.set(Infinity);
+                setHoveredTip(null);
+              }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                paddingLeft: 9,
+                paddingRight: 9,
+                borderLeft: '1px solid var(--divider)',
+                borderRight: '1px solid var(--divider)',
+                height: 30,
+                flexShrink: 0,
+                overflow: 'visible',
+              }}
+            >
+              {pinnedApps.map((app, idx) => {
+                const runningWin = pinnedAppsStore.findRunningWindow(app, runningWindows);
+                const runState: 'none' | 'running' | 'active' = runningWin
+                  ? runningWin.isActive && !runningWin.isMinimized
+                    ? 'active'
+                    : 'running'
+                  : 'none';
+                return (
+                  <CompactDockSlot
+                    key={app.id}
+                    mouseX={dockMouseX}
+                    placement={placement}
+                    bouncing={bouncingId === app.id}
+                    runningState={runState}
+                    tipId={app.id}
+                    tipLabel={app.name}
+                    tipSub={runState === 'active' ? '运行中' : runState === 'running' ? '点击切换' : '点击启动'}
+                    onHoverTip={setHoveredTip}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      triggerBounce(app.id);
+                      const outcome = await pinnedAppsStore.activateOrLaunch(app, runningWindows);
+                      if (outcome === 'failed') {
+                        pluginCtx.pushToast({
+                          title: `无法启动 ${app.name}`,
+                          subtitle: '请右键取消固定后重新添加',
+                          accentColor: '#f87171',
+                        });
+                      } else {
+                        // Refresh running status once after launch (zero continuous background polling!)
+                        window.setTimeout(() => void desktopStore.pollAll(), 700);
+                      }
+                    }}
+                    onContextMenu={(e) => openPinnedContextMenu(e, app, idx, runningWin)}
+                  >
+                    <AppIconTile name={app.name} iconDataUrl={app.iconDataUrl} size={22} />
+                  </CompactDockSlot>
+                );
+              })}
+
+              {/* "+" Quick Pin App Button */}
+              <motion.button
+                type="button"
+                aria-label="添加快捷软件到灵动岛"
+                whileHover={{ scale: 1.15 }}
+                whileTap={{ scale: 0.9 }}
+                onMouseEnter={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setHoveredTip({
+                    id: 'dock-add',
+                    label: '添加快捷软件',
+                    centerX: r.left + r.width / 2,
+                  });
+                }}
+                onMouseLeave={() => setHoveredTip(null)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenPinnedPicker();
+                }}
+                style={{
+                  width: 24,
+                  height: 24,
+                  padding: 0,
+                  borderRadius: 999,
+                  border: '1px dashed rgba(255, 255, 255, 0.30)',
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  marginLeft: 1,
+                }}
               >
-                {clockText}
-              </span>
-              <span
-                className="tabular-nums"
+                <Plus size={12.5} />
+              </motion.button>
+            </div>
+
+            {/* Zone 3: Quick Search + Weather + Clock Glance Wing */}
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                flexShrink: 0,
+              }}
+            >
+              <button
+                type="button"
+                className="glass-icon-btn"
+                style={{ width: 26, height: 26 }}
+                title="聚合搜索软件 / 文件夹 / 文件 (Alt+Space)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  pluginCtx.setActivePlugin('spotlight-search');
+                  pluginCtx.expand();
+                }}
+              >
+                <Search size={12.5} />
+              </button>
+
+              <button
+                type="button"
+                title="点击展开/收起灵动岛详情"
+                onClick={() => (pluginCtx.mode === 'expanded' ? pluginCtx.collapse() : pluginCtx.expand())}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 3,
-                  fontSize: 10,
-                  fontWeight: 600,
-                  color: 'var(--text-secondary)',
-                  lineHeight: 1,
+                  gap: 6,
+                  background: 'transparent',
+                  border: 'none',
+                  padding: '4px 4px',
+                  borderRadius: 10,
+                  color: 'var(--text-primary)',
+                  cursor: 'pointer',
                 }}
               >
-                {lyricsSnap.isPlaying ? (
-                  <Music2 size={10} color={lyricsSnap.accentColor} />
-                ) : (
-                  <CloudSun size={10.5} color="#38bdf8" />
+                {activePlugin.id !== 'weather' && (
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <CloudSun size={12.5} color="#38bdf8" />
+                    <span>{tempRounded}°</span>
+                  </span>
                 )}
-                <span>{tempRounded}°</span>
-              </span>
-            </button>
+                <span
+                  className="tabular-nums"
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    letterSpacing: '-0.01em',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {clockText}
+                </span>
+              </button>
+            </div>
           </div>
         </LiquidGlassSurface>
       </div>
     </>
   );
 };
-
-// Re-export helpers for external usage if needed
-export { Cpu, getElementPhysicalScreenRect };

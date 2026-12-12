@@ -8,15 +8,10 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 public static class LiquidWinHostApp {
-  // =========================================================================
-  // Native Win32 / DWM / Shell P/Invoke Declarations
-  // =========================================================================
-
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
   [StructLayout(LayoutKind.Sequential)]
@@ -30,22 +25,6 @@ public static class LiquidWinHostApp {
   }
 
   [StructLayout(LayoutKind.Sequential)]
-  public struct POINT {
-    public int X;
-    public int Y;
-  }
-
-  [StructLayout(LayoutKind.Sequential)]
-  public struct WINDOWPLACEMENT {
-    public int length;
-    public int flags;
-    public int showCmd;
-    public POINT ptMinPosition;
-    public POINT ptMaxPosition;
-    public RECT rcNormalPosition;
-  }
-
-  [StructLayout(LayoutKind.Sequential)]
   public struct MONITORINFO {
     public int cbSize;
     public RECT rcMonitor;
@@ -53,36 +32,10 @@ public static class LiquidWinHostApp {
     public uint dwFlags;
   }
 
-  [StructLayout(LayoutKind.Sequential)]
-  public struct DWM_THUMBNAIL_PROPERTIES {
-    public int dwFlags;
-    public RECT rcDestination;
-    public RECT rcSource;
-    public byte opacity;
-    [MarshalAs(UnmanagedType.Bool)]
-    public bool fVisible;
-    [MarshalAs(UnmanagedType.Bool)]
-    public bool fSourceClientAreaOnly;
-  }
-
-  private const int DWM_TNP_RECTDESTINATION = 0x00000001;
-  private const int DWM_TNP_OPACITY = 0x00000004;
-  private const int DWM_TNP_VISIBLE = 0x00000008;
-  private const int DWM_TNP_SOURCECLIENTAREAONLY = 0x00000010;
-
-  private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
-  private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
   private const int DWMWA_CLOAKED = 14;
-  private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-  private const int DWMWCP_ROUND = 2;
-
   private const uint SWP_NOSIZE = 0x0001;
   private const uint SWP_NOMOVE = 0x0002;
-  private const uint SWP_NOZORDER = 0x0004;
   private const uint SWP_NOACTIVATE = 0x0010;
-  private const uint SWP_SHOWWINDOW = 0x0040;
-  private const uint SWP_HIDEWINDOW = 0x0080;
-
   private static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
   private static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
 
@@ -165,16 +118,10 @@ public static class LiquidWinHostApp {
   private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
   [DllImport("user32.dll")]
-  private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
-
-  [DllImport("user32.dll")]
   private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
 
   [DllImport("user32.dll")]
   private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
-
-  [DllImport("user32.dll")]
-  private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
   [DllImport("user32.dll")]
   private static extern bool LockWorkStation();
@@ -185,521 +132,124 @@ public static class LiquidWinHostApp {
   [DllImport("dwmapi.dll")]
   private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
-  [DllImport("dwmapi.dll")]
-  private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
-
-  [DllImport("dwmapi.dll")]
-  private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
-
-  [DllImport("dwmapi.dll")]
-  private static extern int DwmRegisterThumbnail(IntPtr hwndDestination, IntPtr hwndSource, out IntPtr phThumbnailId);
-
-  [DllImport("dwmapi.dll")]
-  private static extern int DwmUnregisterThumbnail(IntPtr hThumbnailId);
-
-  [DllImport("dwmapi.dll")]
-  private static extern int DwmUpdateThumbnailProperties(IntPtr hThumbnailId, ref DWM_THUMBNAIL_PROPERTIES ptnProperties);
-
-  [DllImport("dwmapi.dll")]
-  private static extern int DwmFlush();
-
   [DllImport("shell32.dll")]
   private static extern int SHQueryUserNotificationState(out int pquns);
 
   // =========================================================================
-  // Dedicated Native DWM Live-Thumbnail Animation Overlay Form (120-180Hz VSync)
+  // Anti-Cheat & Game Process Protection Lists
+  // NEVER call OpenProcess / FileVersionInfo on anti-cheat protected processes!
   // =========================================================================
 
-  private class DwmAnimForm : Form {
-    public DwmAnimForm() {
-      FormBorderStyle = FormBorderStyle.None;
-      ShowInTaskbar = false;
-      StartPosition = FormStartPosition.Manual;
-      TopMost = true;
-      BackColor = Color.FromArgb(18, 18, 22);
-      Bounds = new Rectangle(-32000, -32000, 1, 1);
-      SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
-    }
+  private static readonly HashSet<string> AntiCheatProtectedProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+    "League of Legends", "LeagueClient", "LeagueClientUx", "LeagueClientUxRender", "LeagueCrashHandler64",
+    "RiotClientServices", "RiotClientUx", "RiotClientUxRender", "vgc", "vgtray",
+    "VALORANT-Win64-Shipping", "VALORANT", "WeGame", "TenioDL", "SGuard64", "SGuardSvc64", "ACE-Tray",
+    "cs2", "dota2", "TslGame", "BEService", "EasyAntiCheat", "EasyAntiCheat_EOS",
+    "GenshinImpact", "YuanShen", "StarRail", "NarakaBladepoint", "DeltaForceClient-Win64-Shipping",
+    "Overwatch", "r5apex", "GTA5", "Cyberpunk2077", "eldenring", "b1-Win64-Shipping"
+  };
 
-    protected override bool ShowWithoutActivation {
-      get { return true; }
-    }
+  // Active in-game match binaries: immediately hide overlay & stop ALL WGC/polling!
+  private static readonly HashSet<string> ActiveGameMatchProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+    "League of Legends", "VALORANT-Win64-Shipping", "cs2", "dota2", "TslGame",
+    "GenshinImpact", "YuanShen", "StarRail", "NarakaBladepoint", "DeltaForceClient-Win64-Shipping",
+    "Overwatch", "r5apex", "GTA5", "Cyberpunk2077", "eldenring", "b1-Win64-Shipping"
+  };
 
-    protected override CreateParams CreateParams {
-      get {
-        CreateParams cp = base.CreateParams;
-        // WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
-        cp.ExStyle |= 0x00000080 | 0x00000008 | 0x08000000 | 0x00000020;
-        return cp;
-      }
-    }
-
-    protected override void OnHandleCreated(EventArgs e) {
-      base.OnHandleCreated(e);
-      try {
-        int corner = DWMWCP_ROUND;
-        DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
-        // Exclude animation overlay from WGC screen capture
-        SetWindowDisplayAffinity(Handle, 0x00000011);
-      } catch { }
-    }
-  }
-
-  private static DwmAnimForm _animForm;
-  private static readonly ManualResetEventSlim _uiReady = new ManualResetEventSlim(false);
-  private static readonly object _animLock = new object();
-  private static int _animGeneration = 0;
-
-  private static void StartAnimUiThread() {
-    var t = new Thread(() => {
-      Application.EnableVisualStyles();
-      _animForm = new DwmAnimForm();
-      // Force handle creation without showing visibly
-      var _h = _animForm.Handle;
-      SetWindowPos(_h, HWND_TOPMOST, -32000, -32000, 1, 1, SWP_NOACTIVATE | SWP_HIDEWINDOW);
-      _uiReady.Set();
-      Application.Run();
-    });
-    t.SetApartmentState(ApartmentState.STA);
-    t.IsBackground = true;
-    t.Start();
-    _uiReady.Wait(3000);
-  }
-
-  private static void SetTransitionsDisabled(IntPtr hwnd, bool disable) {
-    try {
-      int val = disable ? 1 : 0;
-      DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref val, sizeof(int));
-    } catch { }
-  }
-
-  private static RECT GetTargetVisibleRect(IntPtr hwnd) {
-    RECT r;
-    if (IsIconic(hwnd)) {
-      WINDOWPLACEMENT wp = new WINDOWPLACEMENT();
-      wp.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
-      if (GetWindowPlacement(hwnd, ref wp)) {
-        // WPF_RESTORETOMAXIMIZED = 2, SW_MAXIMIZE = 3
-        if ((wp.flags & 2) != 0 || wp.showCmd == 3) {
-          IntPtr mon = MonitorFromWindow(hwnd, 2); // MONITOR_DEFAULTTONEAREST
-          MONITORINFO mi = new MONITORINFO();
-          mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
-          if (GetMonitorInfo(mon, ref mi)) {
-            return mi.rcWork;
-          }
-        }
-        if (wp.rcNormalPosition.Width > 80 && wp.rcNormalPosition.Height > 60) {
-          return wp.rcNormalPosition;
-        }
-      }
-    }
-    if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) == 0) {
-      if (r.Width > 80 && r.Height > 60) return r;
-    }
-    if (GetWindowRect(hwnd, out r) && r.Width > 80 && r.Height > 60) {
-      return r;
-    }
-    Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-    return new RECT { Left = wa.Left + 120, Top = wa.Top + 80, Right = wa.Right - 120, Bottom = wa.Bottom - 80 };
-  }
-
-  // Smooth Apple-style spring curve normalized [0..1] (crisp fast launch out of top icon, gentle cushion landing)
-  private static double AppleSpringEase(double t) {
-    if (t <= 0) return 0;
-    if (t >= 1) return 1;
-    // Critically-damped / slightly lush Apple spring response
-    double raw = 1.0 - Math.Exp(-7.2 * t) * Math.Cos(3.2 * t);
-    double end = 1.0 - Math.Exp(-7.2) * Math.Cos(3.2);
-    return Math.Max(0.0, Math.Min(1.015, raw / end));
-  }
-
-  private static double EaseOutCubic(double t) {
-    double inv = 1.0 - Math.Max(0.0, Math.Min(1.0, t));
-    return 1.0 - inv * inv * inv;
-  }
-
-  private static double EaseInOutQuint(double t) {
-    t = Math.Max(0.0, Math.Min(1.0, t));
-    return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.Pow(-2 * t + 2, 5) / 2;
-  }
-
-  private static void HideAnimOverlay(IntPtr animHwnd, ref IntPtr hThumb) {
-    if (hThumb != IntPtr.Zero) {
-      try { DwmUnregisterThumbnail(hThumb); } catch { }
-      hThumb = IntPtr.Zero;
-    }
-    try {
-      SetWindowPos(animHwnd, HWND_TOPMOST, -32000, -32000, 1, 1, SWP_NOACTIVATE | SWP_HIDEWINDOW);
-    } catch { }
-  }
+  // Game launchers/lobbies: keep island visible on desktop, but pause WGC capture so
+  // starting a match NEVER contends with DirectX / Vanguard / ACE initialization!
+  private static readonly HashSet<string> GameLobbyProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+    "LeagueClient", "LeagueClientUx", "RiotClientServices", "WeGame", "vgc"
+  };
 
   /// <summary>
-  /// Animates a real Windows application window smoothly expanding OUT FROM the exact
-  /// top-island icon rectangle (originX, originY, originW, originH) into its full live UI!
+  /// Returns:
+  ///  - hideOverlay: true when an exclusive/borderless game match is active (hide island + stop WGC)
+  ///  - pauseCapture: true when a game match OR sensitive game lobby (e.g. LeagueClient) is active
+  ///                  so WGC screen capture NEVER hooks the GPU compositor while launching/playing!
   /// </summary>
-  private static bool AnimateFocusFromOrigin(IntPtr targetHwnd, RECT originRect, int durationMs = 285) {
-    if (targetHwnd == IntPtr.Zero || !IsWindow(targetHwnd)) return false;
+  private static Dictionary<string, object> GetGameGuardState(int excludePid) {
+    bool hideOverlay = false;
+    bool pauseCapture = false;
+    string detectedProc = "";
 
-    if (_animForm == null || _animForm.IsDisposed) {
-      if (IsIconic(targetHwnd)) ShowWindow(targetHwnd, 9);
-      BringWindowToTop(targetHwnd);
-      SetForegroundWindow(targetHwnd);
-      return true;
-    }
-
-    int gen = Interlocked.Increment(ref _animGeneration);
-    IntPtr animHwnd = _animForm.Handle;
-
-    ThreadPool.QueueUserWorkItem(_ => {
-      lock (_animLock) {
-        if (gen != _animGeneration || !IsWindow(targetHwnd)) return;
-        IntPtr hThumb = IntPtr.Zero;
-        bool transitionsSuppressed = false;
-        try {
-          RECT targetRect = GetTargetVisibleRect(targetHwnd);
-          bool wasIconic = IsIconic(targetHwnd);
-
-          int hr = DwmRegisterThumbnail(animHwnd, targetHwnd, out hThumb);
-          if (hr != 0 || hThumb == IntPtr.Zero) {
-            if (wasIconic) ShowWindow(targetHwnd, 9);
-            BringWindowToTop(targetHwnd);
-            SetForegroundWindow(targetHwnd);
-            return;
-          }
-
-          int ox = originRect.Left;
-          int oy = originRect.Top;
-          int ow = Math.Max(28, originRect.Width);
-          int oh = Math.Max(28, originRect.Height);
-
-          int tx = targetRect.Left;
-          int ty = targetRect.Top;
-          int tw = Math.Max(120, targetRect.Width);
-          int th = Math.Max(80, targetRect.Height);
-
-          // Place topmost DWM thumbnail host right on the top-island icon first
-          SetWindowPos(animHwnd, HWND_TOPMOST, ox, oy, ow, oh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-          var props = new DWM_THUMBNAIL_PROPERTIES {
-            dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
-            rcDestination = new RECT { Left = 0, Top = 0, Right = ow, Bottom = oh },
-            opacity = 110,
-            fVisible = true,
-            fSourceClientAreaOnly = false,
-          };
-          DwmUpdateThumbnailProperties(hThumb, ref props);
-          DwmFlush();
-
-          bool handoffDone = false;
-          Stopwatch sw = Stopwatch.StartNew();
-          while (true) {
-            if (gen != _animGeneration) break;
-            double t = Math.Min(1.0, sw.Elapsed.TotalMilliseconds / durationMs);
-            double easePos = AppleSpringEase(t);
-            double easeAlpha = EaseOutCubic(Math.Min(1.0, t * 1.45));
-
-            int curW = Math.Max(28, (int)Math.Round(ow + (tw - ow) * easePos));
-            int curH = Math.Max(28, (int)Math.Round(oh + (th - oh) * easePos));
-            // Center-anchored interpolation works seamlessly BOTH upward from bottom macOS Dock AND downward from top!
-            double originCx = ox + ow * 0.5;
-            double originCy = oy + oh * 0.5;
-            double targetCx = tx + tw * 0.5;
-            double targetCy = ty + th * 0.5;
-            int curX = (int)Math.Round(originCx + (targetCx - originCx) * easePos - curW * 0.5);
-            int curY = (int)Math.Round(originCy + (targetCy - originCy) * easePos - curH * 0.5);
-            byte alpha = (byte)Math.Max(90, Math.Min(255, (int)Math.Round(95 + 160 * easeAlpha)));
-
-            SetWindowPos(animHwnd, HWND_TOPMOST, curX, curY, curW, curH, SWP_NOACTIVATE);
-            props.rcDestination = new RECT { Left = 0, Top = 0, Right = curW, Bottom = curH };
-            props.opacity = alpha;
-            DwmUpdateThumbnailProperties(hThumb, ref props);
-
-            // At 88% completion, silently restore & focus the real window BEHIND our topmost thumbnail
-            // with default Windows animation suppressed -> seamless zero-flicker handoff!
-            if (!handoffDone && t >= 0.88) {
-              handoffDone = true;
-              SetTransitionsDisabled(targetHwnd, true);
-              transitionsSuppressed = true;
-              if (wasIconic) ShowWindow(targetHwnd, 9);
-              BringWindowToTop(targetHwnd);
-              SetForegroundWindow(targetHwnd);
-              // Keep our animation frame strictly above targetHwnd for the last ~30ms
-              SetWindowPos(animHwnd, HWND_TOPMOST, curX, curY, curW, curH, SWP_NOACTIVATE);
-            }
-
-            DwmFlush();
-            if (t >= 1.0) break;
-          }
-
-          if (!handoffDone) {
-            SetTransitionsDisabled(targetHwnd, true);
-            transitionsSuppressed = true;
-            if (wasIconic) ShowWindow(targetHwnd, 9);
-            BringWindowToTop(targetHwnd);
-            SetForegroundWindow(targetHwnd);
-          }
-
-          // One extra VSync so the real window's final frame is composited before revealing
-          DwmFlush();
-          HideAnimOverlay(animHwnd, ref hThumb);
-        } catch {
-          try {
-            if (IsIconic(targetHwnd)) ShowWindow(targetHwnd, 9);
-            BringWindowToTop(targetHwnd);
-            SetForegroundWindow(targetHwnd);
-          } catch { }
-          HideAnimOverlay(animHwnd, ref hThumb);
-        } finally {
-          if (transitionsSuppressed) {
-            SetTransitionsDisabled(targetHwnd, false);
-          }
-        }
-      }
-    });
-
-    return true;
-  }
-
-  /// <summary>
-  /// Smoothly retracts a live application window UPWARD back into the top-island icon,
-  /// hiding Windows' clunky default minimize animation!
-  /// </summary>
-  private static bool AnimateMinimizeToOrigin(IntPtr targetHwnd, RECT originRect, int durationMs = 240) {
-    if (targetHwnd == IntPtr.Zero || !IsWindow(targetHwnd)) return false;
-    if (IsIconic(targetHwnd)) return true;
-
-    if (_animForm == null || _animForm.IsDisposed) {
-      return ShowWindow(targetHwnd, 6);
-    }
-
-    int gen = Interlocked.Increment(ref _animGeneration);
-    IntPtr animHwnd = _animForm.Handle;
-
-    ThreadPool.QueueUserWorkItem(_ => {
-      lock (_animLock) {
-        if (gen != _animGeneration || !IsWindow(targetHwnd)) return;
-        IntPtr hThumb = IntPtr.Zero;
-        bool transitionsSuppressed = false;
-        try {
-          RECT startRect = GetTargetVisibleRect(targetHwnd);
-          int hr = DwmRegisterThumbnail(animHwnd, targetHwnd, out hThumb);
-          if (hr != 0 || hThumb == IntPtr.Zero) {
-            ShowWindow(targetHwnd, 6);
-            return;
-          }
-
-          int sx = startRect.Left;
-          int sy = startRect.Top;
-          int sw0 = Math.Max(120, startRect.Width);
-          int sh0 = Math.Max(80, startRect.Height);
-
-          int ox = originRect.Left;
-          int oy = originRect.Top;
-          int ow = Math.Max(28, originRect.Width);
-          int oh = Math.Max(28, originRect.Height);
-
-          // Cover real window identically first
-          SetWindowPos(animHwnd, HWND_TOPMOST, sx, sy, sw0, sh0, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-          var props = new DWM_THUMBNAIL_PROPERTIES {
-            dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
-            rcDestination = new RECT { Left = 0, Top = 0, Right = sw0, Bottom = sh0 },
-            opacity = 255,
-            fVisible = true,
-            fSourceClientAreaOnly = false,
-          };
-          DwmUpdateThumbnailProperties(hThumb, ref props);
-          DwmFlush();
-
-          // Minimize real window invisibly behind our live thumbnail
-          SetTransitionsDisabled(targetHwnd, true);
-          transitionsSuppressed = true;
-          ShowWindow(targetHwnd, 6); // SW_MINIMIZE
-
-          Stopwatch sw = Stopwatch.StartNew();
-          while (true) {
-            if (gen != _animGeneration) break;
-            double t = Math.Min(1.0, sw.Elapsed.TotalMilliseconds / durationMs);
-            double ease = EaseInOutQuint(t);
-
-            int curW = Math.Max(24, (int)Math.Round(sw0 + (ow - sw0) * ease));
-            int curH = Math.Max(24, (int)Math.Round(sh0 + (oh - sh0) * ease));
-            double startCx = sx + sw0 * 0.5;
-            double startCy = sy + sh0 * 0.5;
-            double originCx = ox + ow * 0.5;
-            double originCy = oy + oh * 0.5;
-            int curX = (int)Math.Round(startCx + (originCx - startCx) * ease - curW * 0.5);
-            int curY = (int)Math.Round(startCy + (originCy - startCy) * ease - curH * 0.5);
-            byte alpha = (byte)Math.Max(40, Math.Min(255, (int)Math.Round(255 - 200 * ease)));
-
-            SetWindowPos(animHwnd, HWND_TOPMOST, curX, curY, curW, curH, SWP_NOACTIVATE);
-            props.rcDestination = new RECT { Left = 0, Top = 0, Right = curW, Bottom = curH };
-            props.opacity = alpha;
-            DwmUpdateThumbnailProperties(hThumb, ref props);
-            DwmFlush();
-            if (t >= 1.0) break;
-          }
-
-          HideAnimOverlay(animHwnd, ref hThumb);
-        } catch {
-          try { ShowWindow(targetHwnd, 6); } catch { }
-          HideAnimOverlay(animHwnd, ref hThumb);
-        } finally {
-          if (transitionsSuppressed) {
-            SetTransitionsDisabled(targetHwnd, false);
-          }
-        }
-      }
-    });
-
-    return true;
-  }
-
-  private static HashSet<long> SnapshotVisibleWindowHandles(int excludePid) {
-    var set = new HashSet<long>();
-    EnumWindows((hWnd, lParam) => {
-      if (!IsWindowVisible(hWnd)) return true;
-      int len = GetWindowTextLength(hWnd);
-      if (len <= 0) return true;
-      uint pid = 0;
-      GetWindowThreadProcessId(hWnd, out pid);
-      if ((int)pid == excludePid) return true;
-      set.Add(hWnd.ToInt64());
-      return true;
-    }, IntPtr.Zero);
-    return set;
-  }
-
-  /// <summary>
-  /// Launches an application from a top-island icon and watches for its newly created window,
-  /// immediately playing the live DWM spring expansion from the exact top-island icon!
-  /// </summary>
-  private static bool AnimateLaunchFromOrigin(string targetPath, string appId, RECT originRect, int excludePid) {
-    var before = SnapshotVisibleWindowHandles(excludePid);
-    bool started = false;
     try {
-      if (!string.IsNullOrWhiteSpace(appId)) {
-        Process.Start(new ProcessStartInfo {
-          FileName = "explorer.exe",
-          Arguments = "shell:AppsFolder\\" + appId,
-          UseShellExecute = false,
-          CreateNoWindow = true,
-        });
-        started = true;
-      } else if (!string.IsNullOrWhiteSpace(targetPath)) {
-        if (targetPath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) {
-          Process.Start(new ProcessStartInfo {
-            FileName = "explorer.exe",
-            Arguments = targetPath,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-          });
-          started = true;
-        } else {
-          Process.Start(new ProcessStartInfo {
-            FileName = targetPath,
-            UseShellExecute = true,
-          });
-          started = true;
-        }
-      }
-    } catch {
-      return false;
-    }
-
-    if (!started) return false;
-
-    // Watch up to 2.2s in background for the new app window and animate it down from the top icon!
-    ThreadPool.QueueUserWorkItem(_ => {
-      try {
-        Stopwatch watch = Stopwatch.StartNew();
-        IntPtr foundHwnd = IntPtr.Zero;
-        while (watch.ElapsedMilliseconds < 2200 && foundHwnd == IntPtr.Zero) {
-          Thread.Sleep(25);
-          EnumWindows((hWnd, lParam) => {
-            if (!IsWindowVisible(hWnd)) return true;
-            long id = hWnd.ToInt64();
-            if (before.Contains(id)) return true;
-            int exStyle = GetWindowLong(hWnd, -20);
-            if ((exStyle & 0x00000080) != 0) return true; // WS_EX_TOOLWINDOW
-            int cloaked = 0;
-            if (DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
-            uint pid = 0;
-            GetWindowThreadProcessId(hWnd, out pid);
-            if ((int)pid == excludePid) return true;
-            if (GetWindowTextLength(hWnd) <= 0) return true;
-            RECT r;
-            if (GetWindowRect(hWnd, out r) && r.Width >= 200 && r.Height >= 140) {
-              foundHwnd = hWnd;
-              return false;
-            }
-            return true;
-          }, IntPtr.Zero);
-        }
-
-        if (foundHwnd != IntPtr.Zero) {
-          AnimateFocusFromOrigin(foundHwnd, originRect, 295);
-        }
-      } catch { }
-    });
-
-    return true;
-  }
-
-  // =========================================================================
-  // Fullscreen DirectX / Vulkan Game Protection Detector
-  // =========================================================================
-
-  private static bool IsFullscreenGameRunning(int excludePid) {
-    try {
+      // 1. Check OS exclusive D3D fullscreen state
       int quns = 0;
-      if (SHQueryUserNotificationState(out quns) == 0) {
-        // 3 = QUNS_RUNNING_D3D_FULL_SCREEN (exclusive DirectX / Vulkan game)
-        if (quns == 3) return true;
+      if (SHQueryUserNotificationState(out quns) == 0 && quns == 3) {
+        hideOverlay = true;
+        pauseCapture = true;
+        detectedProc = "D3D_FULLSCREEN";
       }
 
-      // Also detect borderless-fullscreen games occupying 100% of a monitor (not desktop/explorer)
-      IntPtr fg = GetForegroundWindow();
-      if (fg == IntPtr.Zero) return false;
-      uint pid = 0;
-      GetWindowThreadProcessId(fg, out pid);
-      if ((int)pid == excludePid) return false;
-
-      var clsSb = new StringBuilder(64);
-      GetClassName(fg, clsSb, clsSb.Capacity);
-      string cls = clsSb.ToString();
-      if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Windows.UI.Core.CoreWindow") {
-        return false;
+      // 2. Check known active game matches / lobbies using ProcessName only (NO OpenProcess handle!)
+      if (!hideOverlay) {
+        foreach (var p in Process.GetProcesses()) {
+          try {
+            string name = p.ProcessName;
+            if (ActiveGameMatchProcs.Contains(name)) {
+              hideOverlay = true;
+              pauseCapture = true;
+              detectedProc = name;
+              break;
+            }
+            if (GameLobbyProcs.Contains(name)) {
+              pauseCapture = true;
+              if (string.IsNullOrEmpty(detectedProc)) detectedProc = name;
+            }
+          } catch { }
+          finally { p.Dispose(); }
+        }
       }
 
-      // If QUNS_BUSY (2) AND foreground window covers entire monitor without border -> borderless game/fullscreen app
-      if (quns == 2) {
-        RECT wr;
-        if (GetWindowRect(fg, out wr)) {
-          IntPtr mon = MonitorFromWindow(fg, 2);
-          MONITORINFO mi = new MONITORINFO();
-          mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
-          if (GetMonitorInfo(mon, ref mi)) {
-            bool coversFull =
-              wr.Left <= mi.rcMonitor.Left &&
-              wr.Top <= mi.rcMonitor.Top &&
-              wr.Right >= mi.rcMonitor.Right &&
-              wr.Bottom >= mi.rcMonitor.Bottom;
-            if (coversFull) {
-              string procName = "";
-              try {
-                using (var p = Process.GetProcessById((int)pid)) {
-                  procName = (p.ProcessName ?? "").ToLowerInvariant();
+      // 3. Check borderless fullscreen game covering 100% of a monitor
+      if (!hideOverlay && quns == 2) {
+        IntPtr fg = GetForegroundWindow();
+        if (fg != IntPtr.Zero) {
+          uint pid = 0;
+          GetWindowThreadProcessId(fg, out pid);
+          if ((int)pid != excludePid) {
+            var clsSb = new StringBuilder(64);
+            GetClassName(fg, clsSb, clsSb.Capacity);
+            string cls = clsSb.ToString();
+            if (cls != "Progman" && cls != "WorkerW" && cls != "Shell_TrayWnd" && cls != "Windows.UI.Core.CoreWindow") {
+              RECT wr;
+              if (GetWindowRect(fg, out wr)) {
+                IntPtr mon = MonitorFromWindow(fg, 2);
+                MONITORINFO mi = new MONITORINFO();
+                mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+                if (GetMonitorInfo(mon, ref mi)) {
+                  bool coversFull =
+                    wr.Left <= mi.rcMonitor.Left &&
+                    wr.Top <= mi.rcMonitor.Top &&
+                    wr.Right >= mi.rcMonitor.Right &&
+                    wr.Bottom >= mi.rcMonitor.Bottom;
+                  if (coversFull) {
+                    string procName = "";
+                    try {
+                      using (var p = Process.GetProcessById((int)pid)) {
+                        procName = (p.ProcessName ?? "").ToLowerInvariant();
+                      }
+                    } catch { }
+                    if (procName != "chrome" && procName != "msedge" && procName != "firefox" && procName != "code" && procName != "explorer") {
+                      hideOverlay = true;
+                      pauseCapture = true;
+                      detectedProc = procName;
+                    }
+                  }
                 }
-              } catch { }
-              // Do not hide island over normal maximized browsers/editors — only true games / video players
-              if (procName != "chrome" && procName != "msedge" && procName != "firefox" && procName != "code" && procName != "explorer") {
-                return true;
               }
             }
           }
         }
       }
     } catch { }
-    return false;
+
+    return new Dictionary<string, object> {
+      { "hideOverlay", hideOverlay },
+      { "pauseCapture", pauseCapture },
+      { "process", detectedProc },
+    };
   }
 
   // =========================================================================
@@ -837,6 +387,11 @@ public static class LiquidWinHostApp {
   }
 
   private static CachedAppMeta GetAppMeta(int pid, string fallbackName) {
+    // NEVER open process handles on anti-cheat / game processes (Riot Vanguard / Tencent ACE / BattlEye / EAC)!
+    if (AntiCheatProtectedProcs.Contains(fallbackName)) {
+      return new CachedAppMeta { displayName = fallbackName, iconDataUrl = "", exePath = "" };
+    }
+
     string exePath = TryGetProcessExePath(pid);
     if (string.IsNullOrEmpty(exePath)) {
       return new CachedAppMeta { displayName = fallbackName, iconDataUrl = "", exePath = "" };
@@ -862,7 +417,7 @@ public static class LiquidWinHostApp {
     string iconUrl = RenderIconToPngDataUrl(exePath, 28);
     var meta = new CachedAppMeta { displayName = display, iconDataUrl = iconUrl, exePath = exePath };
     lock (MetaLock) {
-      if (AppMetaCache.Count >= 140) AppMetaCache.Clear();
+      if (AppMetaCache.Count >= 120) AppMetaCache.Clear();
       AppMetaCache[exePath] = meta;
     }
     return meta;
@@ -879,7 +434,7 @@ public static class LiquidWinHostApp {
       }
       string iconUrl = RenderIconToPngDataUrl(targetPath, 32);
       lock (MetaLock) {
-        if (AppMetaCache.Count >= 140) AppMetaCache.Clear();
+        if (AppMetaCache.Count >= 120) AppMetaCache.Clear();
         AppMetaCache[targetPath] = new CachedAppMeta { displayName = "", iconDataUrl = iconUrl, exePath = targetPath };
       }
       return iconUrl;
@@ -1018,7 +573,7 @@ public static class LiquidWinHostApp {
         { "isTopMost", (exStyle & 0x00000008) != 0 },
         { "memoryMb", memMb },
       });
-      return list.Count < 36;
+      return list.Count < 32;
     }, IntPtr.Zero);
     return list;
   }
@@ -1070,7 +625,7 @@ public static class LiquidWinHostApp {
 
     var result = new List<Dictionary<string, object>>(groups.Values);
     result.Sort((a, b) => ((int)b["memoryMb"]).CompareTo((int)a["memoryMb"]));
-    if (result.Count > 28) result.RemoveRange(28, result.Count - 28);
+    if (result.Count > 24) result.RemoveRange(24, result.Count - 24);
 
     foreach (var item in result) {
       var meta = GetAppMeta((int)item["pid"], (string)item["name"]);
@@ -1282,30 +837,19 @@ public static class LiquidWinHostApp {
     return defVal;
   }
 
-  private static RECT ParseOriginRect(Dictionary<string, object> req) {
-    int x = GetInt(req, "originX", Screen.PrimaryScreen.Bounds.Width / 2 - 16);
-    int y = GetInt(req, "originY", 14);
-    int w = Math.Max(24, GetInt(req, "originW", 32));
-    int h = Math.Max(24, GetInt(req, "originH", 32));
-    return new RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
-  }
-
   [STAThread]
   public static void Main(string[] args) {
     try {
-      // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
       SetProcessDpiAwarenessContext(new IntPtr(-4));
     } catch {
       try { SetProcessDPIAware(); } catch { }
     }
 
-    // Fast synchronous exit path: restore Windows native taskbar with ZERO PowerShell!
     if (args != null && args.Length > 0 && args[0] == "--restore-taskbar") {
       SetTaskbarVisible(true);
       return;
     }
 
-    StartAnimUiThread();
     TrimWorkingSet();
 
     var jss = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
@@ -1344,17 +888,8 @@ public static class LiquidWinHostApp {
           case "focus":
             data = WindowAction(GetLong(req, "hwnd", 0), "focus");
             break;
-          case "animate_focus":
-            data = AnimateFocusFromOrigin(new IntPtr(GetLong(req, "hwnd", 0)), ParseOriginRect(req), GetInt(req, "durationMs", 285));
-            break;
-          case "animate_minimize":
-            data = AnimateMinimizeToOrigin(new IntPtr(GetLong(req, "hwnd", 0)), ParseOriginRect(req), GetInt(req, "durationMs", 240));
-            break;
-          case "animate_launch":
-            data = AnimateLaunchFromOrigin(GetStr(req, "path", ""), GetStr(req, "appId", ""), ParseOriginRect(req), GetInt(req, "excludePid", 0));
-            break;
-          case "is_fullscreen_game":
-            data = IsFullscreenGameRunning(GetInt(req, "excludePid", 0));
+          case "game_guard_state":
+            data = GetGameGuardState(GetInt(req, "excludePid", 0));
             break;
           case "run_hidden_cli": {
             string bin = GetStr(req, "bin", "");
@@ -1411,7 +946,6 @@ public static class LiquidWinHostApp {
             break;
           }
           case "media":
-            // Window-title media detection is handled cleanly via cached windows in Node (zero WinRT overhead)
             data = null;
             break;
           case "media_control": {
@@ -1458,7 +992,7 @@ public static class LiquidWinHostApp {
         }));
 
         cmdCount++;
-        if (cmdCount % 50 == 0) TrimWorkingSet();
+        if (cmdCount % 40 == 0) TrimWorkingSet();
       } catch (Exception ex) {
         writeLine(jss.Serialize(new Dictionary<string, object> {
           { "id", id },
@@ -1467,7 +1001,5 @@ public static class LiquidWinHostApp {
         }));
       }
     }
-
-    try { Application.Exit(); } catch { }
   }
 }

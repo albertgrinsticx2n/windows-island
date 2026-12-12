@@ -319,12 +319,7 @@ class PinnedAppsStore {
     return null;
   }
 
-  async launchAppDirect(app: PinnedDockApp, originEl?: HTMLElement | null): Promise<boolean> {
-    if (desktopBridge.isElectron) {
-      const origin = getElementPhysicalScreenRect(originEl);
-      const animated = await desktopBridge.animateLaunchApp(app.path, app.appId, origin);
-      if (animated) return true;
-    }
+  async launchAppDirect(app: PinnedDockApp): Promise<boolean> {
     if (app.appId || /^[a-zA-Z]:\\/.test(app.path) || app.path.startsWith('shell:')) {
       const ok = await desktopBridge.openSearchItem({ path: app.path, appId: app.appId });
       if (ok) return true;
@@ -334,24 +329,19 @@ class PinnedAppsStore {
 
   async activateOrLaunch(
     app: PinnedDockApp,
-    windows: RunningWindowInfo[],
-    originEl?: HTMLElement | null
+    windows: RunningWindowInfo[]
   ): Promise<'focused' | 'minimized' | 'launched' | 'failed'> {
-    const origin = getElementPhysicalScreenRect(originEl);
     const running = this.findRunningWindow(app, windows);
     if (running) {
-      // Apple Dock toggle behavior:
-      // - Already foreground active -> genie-minimize UPWARD back into the top-island icon!
-      // - Minimized / background -> spring-expand DOWNWARD out of the top-island icon into live app UI!
       if (running.isActive && !running.isMinimized) {
-        const ok = await desktopBridge.animateMinimizeWindow(running.id, origin);
+        const ok = await desktopBridge.windowAction(running.id, 'minimize');
         if (ok) return 'minimized';
       } else {
-        const ok = await desktopBridge.animateFocusWindow(running.id, origin);
+        const ok = await desktopBridge.windowAction(running.id, 'focus');
         if (ok) return 'focused';
       }
     }
-    const launched = await this.launchAppDirect(app, originEl);
+    const launched = await this.launchAppDirect(app);
     return launched ? 'launched' : 'failed';
   }
 

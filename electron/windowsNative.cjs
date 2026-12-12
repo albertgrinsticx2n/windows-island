@@ -10,7 +10,7 @@ const LOCAL_BIN_DIR = path.join(__dirname, 'bin');
 
 let nativeTaskbarHidden = false;
 let resolvedHostExe = '';
-let cachedFullscreenGame = { active: false, updatedAt: 0 };
+let cachedGameGuard = { hideOverlay: false, pauseCapture: false, process: '', updatedAt: 0 };
 
 /**
  * Ensures the native Win32 GUI-subsystem host (`LiquidWinHost-<hash>.exe`, /target:winexe) exists.
@@ -321,23 +321,34 @@ function restoreNativeTaskbarSync(force = false) {
 // 2. Fullscreen Game Protection & True CREATE_NO_WINDOW Hidden CLI Runner
 // ---------------------------------------------------------------------------
 
-async function isFullscreenGame() {
-  if (!IS_WIN) return false;
+async function getGameGuardState() {
+  if (!IS_WIN) return { hideOverlay: false, pauseCapture: false, process: '' };
   const now = Date.now();
-  if (now - cachedFullscreenGame.updatedAt < 1200) {
-    return cachedFullscreenGame.active;
+  if (now - cachedGameGuard.updatedAt < 1500) {
+    return cachedGameGuard;
   }
-  const res = await callWorker('is_fullscreen_game', { excludePid: process.pid }, 1500);
-  const active = Boolean(res.ok && res.data);
-  cachedFullscreenGame = { active, updatedAt: Date.now() };
-  return active;
+  const res = await callWorker('game_guard_state', { excludePid: process.pid }, 1500);
+  const d = res.ok && res.data && typeof res.data === 'object' ? res.data : {};
+  cachedGameGuard = {
+    hideOverlay: Boolean(d.hideOverlay),
+    pauseCapture: Boolean(d.pauseCapture),
+    process: String(d.process || ''),
+    updatedAt: Date.now(),
+  };
+  return cachedGameGuard;
+}
+
+async function isFullscreenGame() {
+  const st = await getGameGuardState();
+  return st.hideOverlay || st.pauseCapture;
 }
 
 async function runHiddenCli(bin, args = [], timeoutMs = 15000) {
   if (!IS_WIN) return { ok: false, error: 'win32 only' };
-  // Never spawn any CLI while user is inside a fullscreen DirectX/Vulkan game!
-  if (await isFullscreenGame()) {
-    return { ok: false, error: 'paused-during-fullscreen-game' };
+  // Never spawn any CLI while a game or game lobby (LoL/Vanguard) is active!
+  const guard = await getGameGuardState();
+  if (guard.hideOverlay || guard.pauseCapture) {
+    return { ok: false, error: 'paused-during-game' };
   }
   const res = await callWorker('run_hidden_cli', { bin, args, timeoutMs }, timeoutMs + 2500);
   if (res.ok && res.data && typeof res.data === 'object') {
@@ -347,59 +358,31 @@ async function runHiddenCli(bin, args = [], timeoutMs = 15000) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Real Native DWM Icon-to-Window Spring Animations (120-180Hz VSync!)
+// 3. Clean Native Window Focus / Minimize / Launch (ZERO cross-process DWM hijacking!)
 // ---------------------------------------------------------------------------
 
-function sanitizeOrigin(origin) {
-  if (!origin || typeof origin !== 'object') return {};
-  return {
-    originX: Math.round(Number(origin.x) || 0),
-    originY: Math.round(Number(origin.y) || 0),
-    originW: Math.max(24, Math.round(Number(origin.width) || 32)),
-    originH: Math.max(24, Math.round(Number(origin.height) || 32)),
-  };
+async function animateFocusWindow(hwnd) {
+  return windowAction(hwnd, 'focus');
 }
 
-async function animateFocusWindow(hwnd, origin) {
-  const num = Number(hwnd);
-  if (!IS_WIN || !Number.isFinite(num) || num <= 0) return false;
-  const res = await callWorker(
-    'animate_focus',
-    { hwnd: Math.trunc(num), ...sanitizeOrigin(origin), durationMs: 285 },
-    2500
-  );
-  windowsCache.updatedAt = 0;
-  return Boolean(res.ok && res.data);
+async function animateMinimizeWindow(hwnd) {
+  return windowAction(hwnd, 'minimize');
 }
 
-async function animateMinimizeWindow(hwnd, origin) {
-  const num = Number(hwnd);
-  if (!IS_WIN || !Number.isFinite(num) || num <= 0) return false;
-  const res = await callWorker(
-    'animate_minimize',
-    { hwnd: Math.trunc(num), ...sanitizeOrigin(origin), durationMs: 240 },
-    2500
-  );
-  windowsCache.updatedAt = 0;
-  return Boolean(res.ok && res.data);
-}
-
-async function animateLaunchApp(targetPath, appId, origin) {
-  if (!IS_WIN) return false;
-  const mapped = APP_MAP[String(targetPath || '').trim().toLowerCase()];
-  const resolvedPath = mapped?.uri || mapped?.cmd || String(targetPath || '').trim();
-  const res = await callWorker(
-    'animate_launch',
-    {
-      path: resolvedPath,
-      appId: String(appId || '').trim(),
-      excludePid: process.pid,
-      ...sanitizeOrigin(origin),
-    },
-    3000
-  );
-  windowsCache.updatedAt = 0;
-  return Boolean(res.ok && res.data);
+async function animateLaunchApp(targetPath, appId, _origin, shell) {
+  if (appId) {
+    try {
+      spawn('explorer.exe', [`shell:AppsFolder\\${appId}`], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      }).unref();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return launchApp(targetPath, shell);
 }
 
 // ---------------------------------------------------------------------------
@@ -738,6 +721,7 @@ module.exports = {
   isNativeTaskbarHidden,
   restoreNativeTaskbarSync,
   cleanupWorker,
+  getGameGuardState,
   isFullscreenGame,
   runHiddenCli,
   animateFocusWindow,

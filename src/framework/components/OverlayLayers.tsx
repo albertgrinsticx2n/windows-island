@@ -55,15 +55,15 @@ export const OverlayLayers: React.FC = () => {
     if (anchor === 'pill-top') {
       return {
         left: `calc(50% - ${Math.round(width / 2)}px)`,
-        top: 80,
-        maxHeight: Math.max(220, Math.max(vp.h, 620) - 96),
+        top: 64,
+        maxHeight: Math.max(220, Math.max(vp.h, 580) - 80),
       };
     }
     if (anchor === 'pill-bottom') {
       return {
         left: `calc(50% - ${Math.round(width / 2)}px)`,
-        bottom: 84,
-        maxHeight: Math.max(220, Math.max(vp.h, 620) - 96),
+        bottom: 66,
+        maxHeight: Math.max(220, Math.max(vp.h, 580) - 80),
       };
     }
 
@@ -92,11 +92,11 @@ export const OverlayLayers: React.FC = () => {
 
   return (
     <>
-      {/* Z-LAYER 20: Transient Island Toasts (floats cleanly near top so it never covers the bottom macOS Dock!) */}
+      {/* Z-LAYER 20: Transient Island Toasts (below top island, never covering it) */}
       <div
         style={{
           position: 'fixed',
-          top: 14,
+          top: 64,
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 20,

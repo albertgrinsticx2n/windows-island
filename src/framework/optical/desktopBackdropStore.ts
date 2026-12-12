@@ -213,9 +213,11 @@ class DesktopBackdropStore {
         const stream = await navigator.mediaDevices.getDisplayMedia({
           audio: false,
           video: {
-            frameRate: { ideal: this.highFpsActive ? 14 : 8, max: 16 },
-            width: { ideal: 640, max: 768 },
-            height: { ideal: 400, max: 480 },
+            // Ultra-lightweight desktop backdrop capture: 480x300 @ 4-8fps slashes WGC GPU/RAM
+            // while keeping vivid curved-bevel Snell refraction & chromatic prism dispersion!
+            frameRate: { ideal: this.highFpsActive ? 8 : 4, max: 10 },
+            width: { ideal: 480, max: 560 },
+            height: { ideal: 300, max: 350 },
             cursor: 'never',
           } as MediaTrackConstraints,
         });
@@ -393,7 +395,7 @@ class DesktopBackdropStore {
     if (!track || typeof track.applyConstraints !== 'function') return;
     void track
       .applyConstraints({
-        frameRate: active ? { ideal: 14, max: 16 } : { ideal: 8, max: 10 },
+        frameRate: active ? { ideal: 8, max: 10 } : { ideal: 4, max: 6 },
       })
       .catch(() => {});
   }

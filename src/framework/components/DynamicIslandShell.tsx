@@ -319,7 +319,7 @@ interface DynamicIslandShellProps {
  * and Live Activities into ONE seamless Liquid Glass morphing island.
  */
 export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
-  placement = 'bottom',
+  placement = 'top',
   onPlacementChange,
 }) => {
   const {
@@ -332,6 +332,7 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
     glassTheme,
     activeSheet,
     pluginCtx,
+    cyclePlugin,
     handleBackdropClick,
   } = useIsland();
 
@@ -342,20 +343,12 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
   const opticalBackdrop = useDesktopOpticalBackdrop();
   const pinnedApps = usePinnedDockApps();
 
-  // Calmly refresh running window list once on boot + every 8s so macOS Dock open-app icons & running dots stay live
+  // Fetch running window state ONCE on boot (ZERO continuous background polling while idle!)
   useEffect(() => {
     if (!desktopBridge.isElectron) return;
-    const t0 = window.setTimeout(() => void desktopStore.pollAll(), 600);
-    const interval = window.setInterval(() => {
-      if (mode !== 'expanded') {
-        void desktopStore.pollAll();
-      }
-    }, 8000);
-    return () => {
-      window.clearTimeout(t0);
-      window.clearInterval(interval);
-    };
-  }, [desktopStore, mode]);
+    const t0 = window.setTimeout(() => void desktopStore.pollAll(), 1200);
+    return () => window.clearTimeout(t0);
+  }, [desktopStore]);
 
   // Adapt real-time desktop capture FPS: 8fps idle (~0.1% CPU), 14fps when pinned expanded
   useEffect(() => {
@@ -421,8 +414,8 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
   const openPinnedAppPicker = () => {
     pluginCtx.openSheet({
       id: 'pinned-app-picker',
-      title: '管理 macOS 程序坞快捷软件',
-      subtitle: '固定常用软件到液态玻璃 Dock，左键原生 DWM 展开 / 收回窗口',
+      title: '管理顶部岛快捷软件',
+      subtitle: '固定常用软件到顶部灵动岛 Dock 区，左键一键启动 / 切换窗口',
       render: (close) => <PinnedAppPickerSheet pluginCtx={pluginCtx} onClose={close} />,
     });
   };
@@ -642,7 +635,9 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
       >
         <MacLiquidDock
           placement={placement}
+          activePlugin={activePlugin}
           pluginCtx={pluginCtx}
+          onCyclePlugin={cyclePlugin}
           onOpenPinnedPicker={openPinnedAppPicker}
           onOpenContextMenu={handleOpenContextMenu}
         />
@@ -724,13 +719,13 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* Z-LAYER 15: Pure-GPU Blooming Liquid Glass Control Hub (rises UPWARD out of bottom Dock / DOWNWARD from top!) */}
+      {/* Z-LAYER 15: Pure-GPU Blooming Liquid Glass Control Hub (unfolds DOWNWARD smoothly from Top Island!) */}
       <AnimatePresence>
         {mode === 'expanded' && (
           <div
             style={{
               position: 'fixed',
-              ...(placement === 'bottom' ? { bottom: 82 } : { top: 82 }),
+              ...(placement === 'bottom' ? { bottom: 64 } : { top: 64 }),
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 15,
@@ -741,8 +736,8 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
               data-island-interactive="true"
               initial={{
                 opacity: 0,
-                scale: 0.92,
-                y: placement === 'bottom' ? 22 : -22,
+                scale: 0.94,
+                y: placement === 'bottom' ? 16 : -16,
               }}
               animate={{
                 opacity: 1,
@@ -751,15 +746,15 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
               }}
               exit={{
                 opacity: 0,
-                scale: 0.94,
-                y: placement === 'bottom' ? 14 : -14,
+                scale: 0.96,
+                y: placement === 'bottom' ? 10 : -10,
               }}
               transition={SPRING_ISLAND_EXPAND}
               onContextMenu={handleOpenContextMenu}
               style={{
                 width: expandedW,
                 height: targetExpandedH,
-                borderRadius: 28,
+                borderRadius: 26,
                 position: 'relative',
                 pointerEvents: 'auto',
                 overflow: 'hidden',
@@ -769,8 +764,8 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
             >
               <LiquidGlassSurface
                 elevated
-                bevelWidth={26}
-                frostRadius={4.6}
+                bevelWidth={24}
+                frostRadius={6.5}
                 accentColor={activePlugin.accentColor}
                 morphKey={`${activePlugin.id}-${currentDetail?.id ?? ''}`}
                 style={{

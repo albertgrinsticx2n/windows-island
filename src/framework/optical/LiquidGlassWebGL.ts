@@ -117,34 +117,41 @@ void main() {
     vec2 uvG = clamp(baseUv - outGrad * dispPx / uScreenSize, 0.002, 0.998);
     vec2 uvB = clamp(baseUv - outGrad * (dispPx * (1.0 + prismSpread)) / uScreenSize, 0.002, 0.998);
 
-    // Razor-sharp wet liquid lensing along the curved bevel rim, gently eased across the center for text legibility
-    vec2 localSoft = softUv * mix(0.32, 1.0, smoothstep(0.0, 0.9, t));
+    // Razor-sharp wet liquid lensing along the curved bevel rim (t near 0),
+    // transitioning smoothly to clean optical frost across the flat interior (t -> 1)
+    // so text, quota numbers & icons stay 100% crisp and effortlessly readable!
+    vec2 localSoft = softUv * mix(0.28, 1.0, smoothstep(0.0, 0.85, t));
     float rCh = sampleSoft(uvR, localSoft).r;
     float gCh = sampleSoft(uvG, localSoft).g;
     float bCh = sampleSoft(uvB, localSoft).b;
     glassCol = vec3(rCh, gCh, bCh);
 
     // Real crystal acts as a subtle optical condenser -> vivid colors, zero muddy wash
-    glassCol = adjustSat(glassCol, 1.38);
-    glassCol = (glassCol - 0.5) * 1.05 + 0.5;
+    glassCol = adjustSat(glassCol, 1.32);
+    glassCol = (glassCol - 0.5) * 1.04 + 0.5;
     glassCol = clamp(glassCol, 0.0, 1.0);
   } else {
-    glassCol = uTheme > 0.5 && uTheme < 1.5 ? vec3(0.09, 0.095, 0.11) : vec3(0.86, 0.88, 0.91);
+    glassCol = uTheme < 0.5 ? vec3(0.92, 0.93, 0.95) : vec3(0.08, 0.085, 0.098);
   }
 
-  // Pure theme body balance (ZERO blue cast in Clear Crystal & Smoked Obsidian!)
+  // Adaptive readability veil: keep curved outer rim ultra-translucent & refractive,
+  // while smoothly boosting interior contrast so text is 100% legible on BOTH light & dark windows!
+  float interiorMask = smoothstep(0.05, 0.85, t);
   if (uTheme < 0.5) {
-    // PURE CLEAR WATER-DROPLET LIQUID GLASS (macOS Tahoe / iOS 26 Clear)
-    float veil = uElevated > 0.5 ? 0.20 : 0.08;
-    glassCol = mix(glassCol, vec3(0.97, 0.975, 0.985), veil);
+    // PURE CLEAR LIQUID CRYSTAL (iOS 26 / macOS Tahoe Clear — crisp dark text)
+    float rimVeil = uElevated > 0.5 ? 0.24 : 0.14;
+    float coreVeil = uElevated > 0.5 ? 0.58 : 0.34;
+    glassCol = mix(glassCol, vec3(0.965, 0.97, 0.98), mix(rimVeil, coreVeil, interiorMask));
   } else if (uTheme < 1.5) {
-    // SMOKED OBSIDIAN LIQUID CRYSTAL (Ultra-clear wet liquid Dock + legible Hub)
-    float veil = uElevated > 0.5 ? 0.36 : 0.16;
-    glassCol = mix(glassCol, vec3(0.055, 0.058, 0.066), veil);
+    // SMOKED OBSIDIAN LIQUID CRYSTAL (Default — razor-sharp white text on ANY background!)
+    float rimVeil = uElevated > 0.5 ? 0.26 : 0.18;
+    float coreVeil = uElevated > 0.5 ? 0.62 : 0.44;
+    glassCol = mix(glassCol, vec3(0.055, 0.058, 0.068), mix(rimVeil, coreVeil, interiorMask));
   } else {
     // AURORA PRISMATIC LIQUID CRYSTAL
-    float veil = uElevated > 0.5 ? 0.32 : 0.14;
-    glassCol = mix(glassCol, vec3(0.07, 0.08, 0.12), veil);
+    float rimVeil = uElevated > 0.5 ? 0.24 : 0.16;
+    float coreVeil = uElevated > 0.5 ? 0.56 : 0.38;
+    glassCol = mix(glassCol, vec3(0.065, 0.075, 0.115), mix(rimVeil, coreVeil, interiorMask));
   }
 
   // Physical Schlick Fresnel reflection & Total Internal Reflection bevel shading
