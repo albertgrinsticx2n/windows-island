@@ -134,23 +134,23 @@ void main() {
     glassCol = uTheme < 0.5 ? vec3(0.92, 0.93, 0.95) : vec3(0.08, 0.085, 0.098);
   }
 
-  // Adaptive readability veil: keep curved outer rim ultra-translucent & refractive,
-  // while smoothly boosting interior contrast so text is 100% legible on BOTH light & dark windows!
-  float interiorMask = smoothstep(0.05, 0.85, t);
+  // Adaptive readability veil: keep curved outer rim ultra-clear wet refractive liquid,
+  // while smoothly giving the center text region balanced optical legibility!
+  float interiorMask = smoothstep(0.08, 0.88, t);
   if (uTheme < 0.5) {
     // PURE CLEAR LIQUID CRYSTAL (iOS 26 / macOS Tahoe Clear — crisp dark text)
-    float rimVeil = uElevated > 0.5 ? 0.24 : 0.14;
-    float coreVeil = uElevated > 0.5 ? 0.58 : 0.34;
+    float rimVeil = uElevated > 0.5 ? 0.10 : 0.06;
+    float coreVeil = uElevated > 0.5 ? 0.40 : 0.20;
     glassCol = mix(glassCol, vec3(0.965, 0.97, 0.98), mix(rimVeil, coreVeil, interiorMask));
   } else if (uTheme < 1.5) {
-    // SMOKED OBSIDIAN LIQUID CRYSTAL (Default — razor-sharp white text on ANY background!)
-    float rimVeil = uElevated > 0.5 ? 0.26 : 0.18;
-    float coreVeil = uElevated > 0.5 ? 0.62 : 0.44;
+    // SMOKED OBSIDIAN LIQUID CRYSTAL (Default — unmistakable real-time refraction + sharp white text!)
+    float rimVeil = uElevated > 0.5 ? 0.10 : 0.08;
+    float coreVeil = uElevated > 0.5 ? 0.42 : 0.24;
     glassCol = mix(glassCol, vec3(0.055, 0.058, 0.068), mix(rimVeil, coreVeil, interiorMask));
   } else {
     // AURORA PRISMATIC LIQUID CRYSTAL
-    float rimVeil = uElevated > 0.5 ? 0.24 : 0.16;
-    float coreVeil = uElevated > 0.5 ? 0.56 : 0.38;
+    float rimVeil = uElevated > 0.5 ? 0.10 : 0.08;
+    float coreVeil = uElevated > 0.5 ? 0.38 : 0.22;
     glassCol = mix(glassCol, vec3(0.065, 0.075, 0.115), mix(rimVeil, coreVeil, interiorMask));
   }
 

@@ -33,9 +33,11 @@ import { useLiveActivities } from '../LiveActivityBus';
 import { desktopBackdropStore, useDesktopOpticalBackdrop } from '../optical/desktopBackdropStore';
 import { usePinnedDockApps } from '../dock/pinnedAppsStore';
 import { PinnedAppPickerSheet } from '../dock/PinnedAppPickerSheet';
-import { MacLiquidDock } from '../dock/MacLiquidDock';
+import { TopIslandDockRow, type HoveredDockTip } from '../dock/MacLiquidDock';
 import {
+  SPRING_CONTENT_BLUR,
   SPRING_DRILLDOWN,
+  SPRING_ISLAND_COLLAPSE,
   SPRING_ISLAND_EXPAND,
   SPRING_SATELLITE_BUD,
   SPRING_SHEET,
@@ -372,7 +374,14 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
     activePlugin?.id !== 'live-activities';
 
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const [expandedHeight, setExpandedHeight] = useState<number>(460);
+  const [expandedHeight, setExpandedHeight] = useState<number>(430);
+  const [hoveredDockTip, setHoveredDockTip] = useState<HoveredDockTip | null>(null);
+
+  useEffect(() => {
+    if (mode === 'expanded') {
+      setHoveredDockTip(null);
+    }
+  }, [mode]);
 
   const currentDetail = detailStack.length > 0 ? detailStack[detailStack.length - 1] : null;
 
@@ -387,9 +396,9 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
       );
       if (measured > 0) {
         const usableViewportH = desktopBridge.isElectron
-          ? Math.max(window.innerHeight, 620)
+          ? Math.max(window.innerHeight, 580)
           : window.innerHeight;
-        const maxH = Math.max(260, Math.min(542, usableViewportH - 96));
+        const maxH = Math.max(280, Math.min(542, usableViewportH - 36));
         setExpandedHeight(Math.min(Math.max(measured, 220), maxH));
       }
     };
@@ -408,8 +417,13 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
 
   if (!activePlugin) return null;
 
-  const expandedW = Math.max(activePlugin.expandedWidth ?? 568, 596);
+  const maxCollapsedW = showSatellite ? 736 : 788;
+  const restingBarW = Math.min(maxCollapsedW, Math.max(464, 412 + pinnedApps.length * 33));
+  const expandedW = Math.max(activePlugin.expandedWidth ?? 568, 600);
   const targetExpandedH = activeSheet ? Math.max(expandedHeight, 448) : expandedHeight;
+  const targetW = mode === 'expanded' ? expandedW : restingBarW;
+  const targetH = mode === 'expanded' ? targetExpandedH : 46;
+  const targetRadius = mode === 'expanded' ? 28 : 23;
 
   const openPinnedAppPicker = () => {
     pluginCtx.openSheet({
@@ -617,7 +631,57 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
         />
       )}
 
-      {/* Z-LAYER 10: Always-Steady macOS Liquid Glass Dock + Optional Detached Live Activity Satellite */}
+      {/* Per-icon floating tooltip rendered OUTSIDE the overflow:hidden morphing capsule */}
+      <AnimatePresence>
+        {mode !== 'expanded' && hoveredDockTip && (
+          <motion.div
+            key={hoveredDockTip.id}
+            initial={{ opacity: 0, y: placement === 'bottom' ? 5 : -5, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: placement === 'bottom' ? 3 : -3, scale: 0.96 }}
+            transition={{ duration: 0.12 }}
+            style={{
+              position: 'fixed',
+              left: hoveredDockTip.centerX,
+              ...(placement === 'bottom' ? { bottom: 62 } : { top: 62 }),
+              transform: 'translateX(-50%)',
+              zIndex: 25,
+              pointerEvents: 'none',
+              padding: '4px 10px',
+              borderRadius: 9,
+              background: 'rgba(16, 18, 22, 0.90)',
+              border: '1px solid rgba(255, 255, 255, 0.22)',
+              boxShadow: '0 6px 16px -4px rgba(0, 0, 0, 0.48)',
+              color: 'rgba(255, 255, 255, 0.97)',
+              fontSize: 11.5,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            {hoveredDockTip.running && (
+              <span
+                style={{
+                  width: 5,
+                  height: 5,
+                  borderRadius: 999,
+                  background: '#34d399',
+                }}
+              />
+            )}
+            <span>{hoveredDockTip.label}</span>
+            {hoveredDockTip.sub && (
+              <span style={{ fontSize: 10, color: 'rgba(220, 224, 232, 0.65)', fontWeight: 400 }}>
+                {hoveredDockTip.sub}
+              </span>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Z-LAYER 10: ONE SINGLE CONTINUOUS MORPHING LIQUID GLASS DYNAMIC ISLAND (Compact+Dock <-> Expanded Hub) */}
       <div
         style={{
           position: 'fixed',
@@ -627,161 +691,77 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
           zIndex: 12,
           display: 'flex',
           flexDirection: 'row',
-          alignItems: 'center',
+          alignItems: placement === 'bottom' ? 'flex-end' : 'flex-start',
           gap: 10,
           pointerEvents: 'none',
-          overflow: 'visible',
         }}
       >
-        <MacLiquidDock
-          placement={placement}
-          activePlugin={activePlugin}
-          pluginCtx={pluginCtx}
-          onCyclePlugin={cyclePlugin}
-          onOpenPinnedPicker={openPinnedAppPicker}
-          onOpenContextMenu={handleOpenContextMenu}
-        />
-
-        {/* Apple Signature Detached Live Activity Satellite Pill next to the Dock */}
-        <AnimatePresence>
-          {showSatellite && primaryActivity && (
-            <motion.button
-              key={`satellite-${primaryActivity.id}`}
-              type="button"
-              data-island-interactive="true"
-              title={`实时活动：${primaryActivity.title} (${primaryActivity.statusText}) — 点击查看`}
-              initial={{ opacity: 0, scale: 0.55, x: -24 }}
-              animate={{ opacity: 1, scale: 1, x: 0 }}
-              exit={{ opacity: 0, scale: 0.55, x: -20 }}
-              whileHover={{ scale: 1.12, y: placement === 'bottom' ? -4 : 4 }}
-              whileTap={{ scale: 0.92 }}
-              transition={SPRING_SATELLITE_BUD}
-              onClick={() => {
-                pluginCtx.setActivePlugin('live-activities');
-                pluginCtx.expand();
-              }}
-              style={{
-                width: 48,
-                height: 48,
-                padding: 0,
-                border: 'none',
-                borderRadius: 999,
-                background: 'transparent',
-                cursor: 'pointer',
-                pointerEvents: 'auto',
-                flexShrink: 0,
-                alignSelf: 'center',
-              }}
-            >
-              <LiquidGlassSurface
-                elevated
-                enableRefraction={false}
-                accentColor={primaryActivity.accentColor}
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  borderRadius: 999,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <div
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    position: 'relative',
-                  }}
-                >
-                  <ActivityProgressRing
-                    percent={primaryActivity.progress}
-                    color={primaryActivity.accentColor}
-                    size={32}
-                    strokeWidth={2.5}
-                    paused={primaryActivity.paused}
-                  />
-                  <span
-                    style={{
-                      position: 'absolute',
-                      display: 'flex',
-                      color: primaryActivity.accentColor,
-                    }}
-                  >
-                    <ActivityKindIcon kind={primaryActivity.kind} size={13} />
-                  </span>
-                </div>
-              </LiquidGlassSurface>
-            </motion.button>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* Z-LAYER 15: Pure-GPU Blooming Liquid Glass Control Hub (unfolds DOWNWARD smoothly from Top Island!) */}
-      <AnimatePresence>
-        {mode === 'expanded' && (
-          <div
+        <motion.div
+          data-island-interactive="true"
+          animate={{
+            width: targetW,
+            height: targetH,
+            borderRadius: targetRadius,
+          }}
+          transition={mode === 'expanded' ? SPRING_ISLAND_EXPAND : SPRING_ISLAND_COLLAPSE}
+          onContextMenu={handleOpenContextMenu}
+          onWheel={(e) => {
+            if (mode !== 'expanded') {
+              e.preventDefault();
+              cyclePlugin(e.deltaY > 0 ? 1 : -1);
+            }
+          }}
+          style={{
+            position: 'relative',
+            pointerEvents: 'auto',
+            overflow: 'hidden',
+            transformOrigin: placement === 'bottom' ? 'center bottom' : 'center top',
+            willChange: 'width, height, border-radius',
+            flexShrink: 0,
+          }}
+        >
+          <LiquidGlassSurface
+            elevated={mode === 'expanded'}
+            bevelWidth={mode === 'expanded' ? 25 : 21}
+            frostRadius={mode === 'expanded' ? 4.4 : 1.6}
+            accentColor={activePlugin.accentColor}
+            morphKey={`${mode}-${activePlugin.id}-${currentDetail?.id ?? ''}`}
             style={{
-              position: 'fixed',
-              ...(placement === 'bottom' ? { bottom: 64 } : { top: 64 }),
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 15,
-              pointerEvents: 'none',
+              width: '100%',
+              height: '100%',
+              borderRadius: 'inherit',
+              overflow: 'hidden',
             }}
           >
-            <motion.div
-              data-island-interactive="true"
-              initial={{
-                opacity: 0,
-                scale: 0.94,
-                y: placement === 'bottom' ? 16 : -16,
-              }}
-              animate={{
-                opacity: 1,
-                scale: 1,
-                y: 0,
-              }}
-              exit={{
-                opacity: 0,
-                scale: 0.96,
-                y: placement === 'bottom' ? 10 : -10,
-              }}
-              transition={SPRING_ISLAND_EXPAND}
-              onContextMenu={handleOpenContextMenu}
-              style={{
-                width: expandedW,
-                height: targetExpandedH,
-                borderRadius: 26,
-                position: 'relative',
-                pointerEvents: 'auto',
-                overflow: 'hidden',
-                transformOrigin: placement === 'bottom' ? 'center bottom' : 'center top',
-                willChange: 'transform, opacity',
-              }}
-            >
-              <LiquidGlassSurface
-                elevated
-                bevelWidth={24}
-                frostRadius={6.5}
-                accentColor={activePlugin.accentColor}
-                morphKey={`${activePlugin.id}-${currentDetail?.id ?? ''}`}
+            {mode !== 'expanded' ? (
+              <motion.div
+                key="compact-dock-shell"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.14 }}
+                style={{ width: '100%', height: 46 }}
+              >
+                <TopIslandDockRow
+                  placement={placement}
+                  activePlugin={activePlugin}
+                  pluginCtx={pluginCtx}
+                  onOpenPinnedPicker={openPinnedAppPicker}
+                  onHoverTip={setHoveredDockTip}
+                />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="expanded-hub-shell"
+                ref={contentRef}
+                initial={{ opacity: 0, y: placement === 'bottom' ? 10 : -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={SPRING_CONTENT_BLUR}
                 style={{
-                  width: '100%',
-                  height: '100%',
-                  borderRadius: 'inherit',
+                  width: expandedW,
+                  display: 'flex',
+                  flexDirection: 'column',
                 }}
               >
-                <div
-                  ref={contentRef}
-                  style={{
-                    width: expandedW,
-                    display: 'flex',
-                    flexDirection: 'column',
-                  }}
-                >
                 {/* Expanded Header Bar */}
                 <div
                   style={{
@@ -956,7 +936,7 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                 <div
                   className="glass-scroll"
                   style={{
-                    maxHeight: 468,
+                    maxHeight: 452,
                     padding: '12px 15px 12px',
                     position: 'relative',
                   }}
@@ -1137,11 +1117,12 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                     </button>
                   </div>
                 </div>
-                </div>
+              </motion.div>
+            )}
 
-                {/* Z-LAYER 30: Internal Modal Sheet Drawer */}
-                <AnimatePresence>
-                  {activeSheet && (
+            {/* Z-LAYER 30: Internal Modal Sheet Drawer */}
+            <AnimatePresence>
+              {mode === 'expanded' && activeSheet && (
                     <motion.div
                       key={activeSheet.id}
                       initial={{ opacity: 0 }}
@@ -1237,12 +1218,85 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                       </motion.div>
                     </motion.div>
                   )}
-                </AnimatePresence>
+            </AnimatePresence>
+          </LiquidGlassSurface>
+        </motion.div>
+
+        {/* Apple Signature Detached Live Activity Satellite Pill budding beside the unified capsule */}
+        <AnimatePresence>
+          {showSatellite && primaryActivity && (
+            <motion.button
+              key={`satellite-${primaryActivity.id}`}
+              type="button"
+              data-island-interactive="true"
+              title={`实时活动：${primaryActivity.title} (${primaryActivity.statusText}) — 点击查看`}
+              initial={{ opacity: 0, scale: 0.55, x: -24 }}
+              animate={{ opacity: 1, scale: 1, x: 0 }}
+              exit={{ opacity: 0, scale: 0.55, x: -20 }}
+              whileHover={{ scale: 1.1, y: placement === 'bottom' ? -3 : 3 }}
+              whileTap={{ scale: 0.92 }}
+              transition={SPRING_SATELLITE_BUD}
+              onClick={() => {
+                pluginCtx.setActivePlugin('live-activities');
+                pluginCtx.expand();
+              }}
+              style={{
+                width: 46,
+                height: 46,
+                padding: 0,
+                border: 'none',
+                borderRadius: 999,
+                background: 'transparent',
+                cursor: 'pointer',
+                pointerEvents: 'auto',
+                flexShrink: 0,
+              }}
+            >
+              <LiquidGlassSurface
+                elevated
+                enableRefraction={false}
+                accentColor={primaryActivity.accentColor}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: 999,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    position: 'relative',
+                  }}
+                >
+                  <ActivityProgressRing
+                    percent={primaryActivity.progress}
+                    color={primaryActivity.accentColor}
+                    size={30}
+                    strokeWidth={2.5}
+                    paused={primaryActivity.paused}
+                  />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      display: 'flex',
+                      color: primaryActivity.accentColor,
+                    }}
+                  >
+                    <ActivityKindIcon kind={primaryActivity.kind} size={13} />
+                  </span>
+                </div>
               </LiquidGlassSurface>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+            </motion.button>
+          )}
+        </AnimatePresence>
+      </div>
     </>
   );
 };

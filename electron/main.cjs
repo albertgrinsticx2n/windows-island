@@ -686,11 +686,10 @@ if (!gotSingleInstanceLock) {
       }
     });
 
-    // Two-Tier Game & Anti-Cheat Protection Guard (every 2.5s via 3.4MB native winexe):
-    // - Tier 1 (Game lobby like LeagueClient/WeGame running): immediately pause WGC desktop capture
-    //   so DirectX/Vanguard match launch NEVER hits GPU capture contention!
-    // - Tier 2 (Active game match like League of Legends.exe or exclusive D3D fullscreen):
-    //   hide overlay & pause capture completely until match finishes!
+    // Active Game Match & Anti-Cheat Protection Guard (every 2.5s via native winexe):
+    // Hides overlay & pauses WGC desktop capture ONLY during an active in-game match
+    // (e.g. League of Legends.exe) or exclusive/borderless D3D fullscreen — NEVER blocks
+    // real-time Liquid Glass when Riot Vanguard (vgc) / RiotClientServices sit idle on desktop!
     gameGuardTimer = setInterval(async () => {
       if (!mainWindow || mainWindow.isDestroyed()) return;
       try {

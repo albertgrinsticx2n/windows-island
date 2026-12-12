@@ -149,24 +149,19 @@ public static class LiquidWinHostApp {
     "Overwatch", "r5apex", "GTA5", "Cyberpunk2077", "eldenring", "b1-Win64-Shipping"
   };
 
-  // Active in-game match binaries: immediately hide overlay & stop ALL WGC/polling!
+  // Active in-game match binaries ONLY: hide overlay & pause WGC strictly during actual matches!
+  // NEVER include 24/7 background tray services like `vgc` or `RiotClientServices`, otherwise
+  // real-time Liquid Glass capture would stay paused even on the normal desktop!
   private static readonly HashSet<string> ActiveGameMatchProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
     "League of Legends", "VALORANT-Win64-Shipping", "cs2", "dota2", "TslGame",
     "GenshinImpact", "YuanShen", "StarRail", "NarakaBladepoint", "DeltaForceClient-Win64-Shipping",
     "Overwatch", "r5apex", "GTA5", "Cyberpunk2077", "eldenring", "b1-Win64-Shipping"
   };
 
-  // Game launchers/lobbies: keep island visible on desktop, but pause WGC capture so
-  // starting a match NEVER contends with DirectX / Vanguard / ACE initialization!
-  private static readonly HashSet<string> GameLobbyProcs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-    "LeagueClient", "LeagueClientUx", "RiotClientServices", "WeGame", "vgc"
-  };
-
   /// <summary>
   /// Returns:
-  ///  - hideOverlay: true when an exclusive/borderless game match is active (hide island + stop WGC)
-  ///  - pauseCapture: true when a game match OR sensitive game lobby (e.g. LeagueClient) is active
-  ///                  so WGC screen capture NEVER hooks the GPU compositor while launching/playing!
+  ///  - hideOverlay / pauseCapture: true ONLY when an active in-game match executable
+  ///    (e.g. League of Legends.exe) or exclusive/borderless D3D fullscreen game is running.
   /// </summary>
   private static Dictionary<string, object> GetGameGuardState(int excludePid) {
     bool hideOverlay = false;
@@ -182,7 +177,7 @@ public static class LiquidWinHostApp {
         detectedProc = "D3D_FULLSCREEN";
       }
 
-      // 2. Check known active game matches / lobbies using ProcessName only (NO OpenProcess handle!)
+      // 2. Check active in-game match processes using ProcessName only (NO OpenProcess handle!)
       if (!hideOverlay) {
         foreach (var p in Process.GetProcesses()) {
           try {
@@ -192,10 +187,6 @@ public static class LiquidWinHostApp {
               pauseCapture = true;
               detectedProc = name;
               break;
-            }
-            if (GameLobbyProcs.Contains(name)) {
-              pauseCapture = true;
-              if (string.IsNullOrEmpty(detectedProc)) detectedProc = name;
             }
           } catch { }
           finally { p.Dispose(); }
@@ -231,7 +222,7 @@ public static class LiquidWinHostApp {
                         procName = (p.ProcessName ?? "").ToLowerInvariant();
                       }
                     } catch { }
-                    if (procName != "chrome" && procName != "msedge" && procName != "firefox" && procName != "code" && procName != "explorer") {
+                    if (procName != "chrome" && procName != "msedge" && procName != "firefox" && procName != "code" && procName != "explorer" && procName != "antigravity" && procName != "electron" && procName != "windowsterminal") {
                       hideOverlay = true;
                       pauseCapture = true;
                       detectedProc = procName;
