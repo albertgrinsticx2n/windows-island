@@ -108,7 +108,7 @@ function createTrayIcon() {
  */
 let currentLayoutState = {
   mode: 'compact',
-  placement: 'top',
+  placement: 'bottom',
   needsFullHeight: false,
 };
 let lastAppliedRect = null;
@@ -121,12 +121,11 @@ function computeOverlayBounds(state = currentLayoutState) {
   const maxSafeW = Math.max(460, width - 24);
   const maxSafeH = Math.max(360, height - 8);
 
-  // Keep ONE rock-steady pre-allocated overlay HWND for BOTH compact & expanded!
-  // Eliminates Windows DWM DirectComposition swapchain recreation on every click
-  // (which previously caused a 150-300ms freeze on every single expand/collapse click!),
-  // while keeping every transparent pixel outside the pill 100% click-through.
-  let winWidth = Math.min(860, maxSafeW);
-  let winHeight = Math.min(600, maxSafeH);
+  // Keep ONE rock-steady pre-allocated overlay HWND for BOTH Dock & Expanded Hub!
+  // Wide enough for a full macOS Dock (pinned apps + open apps + AI/Search/Clock + wave magnification)
+  // and tall enough for the Liquid Glass Hub blooming smoothly upward above the Dock with ZERO setBounds lag.
+  let winWidth = Math.min(1080, maxSafeW);
+  let winHeight = Math.min(650, maxSafeH);
 
   if (state.needsFullHeight) {
     winWidth = Math.min(980, maxSafeW);

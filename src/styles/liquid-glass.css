@@ -188,12 +188,30 @@ body,
   isolation: isolate;
 }
 
-/* When live real-time refracted desktop pixels fill the lens, keep container base transparent so ZERO double-darkening occurs */
-.liquid-glass-has-live-optics {
+/* When WebGL2 GLSL renders the complete physical Liquid Glass (Snell bevel refraction,
+   chromatic dispersion, Fresnel rim & caustic) in 1 GPU pass, remove duplicate CSS borders/fill! */
+.liquid-glass-has-webgl {
   background: transparent;
+  border-color: transparent;
 }
 
-.liquid-glass-elevated:not(.liquid-glass-has-live-optics) {
+.liquid-glass-has-webgl::before,
+.liquid-glass-has-webgl::after {
+  display: none;
+}
+
+.liquid-glass-webgl-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  display: block;
+}
+
+.liquid-glass-elevated:not(.liquid-glass-has-webgl) {
   background: var(--glass-bg-elevated);
 }
 

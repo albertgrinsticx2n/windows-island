@@ -399,11 +399,13 @@ public static class LiquidWinHostApp {
 
             int curW = Math.Max(28, (int)Math.Round(ow + (tw - ow) * easePos));
             int curH = Math.Max(28, (int)Math.Round(oh + (th - oh) * easePos));
-            // Keep expansion anchored cleanly from icon center-top downward toward target rect
+            // Center-anchored interpolation works seamlessly BOTH upward from bottom macOS Dock AND downward from top!
             double originCx = ox + ow * 0.5;
+            double originCy = oy + oh * 0.5;
             double targetCx = tx + tw * 0.5;
+            double targetCy = ty + th * 0.5;
             int curX = (int)Math.Round(originCx + (targetCx - originCx) * easePos - curW * 0.5);
-            int curY = (int)Math.Round(oy + (ty - oy) * easePos);
+            int curY = (int)Math.Round(originCy + (targetCy - originCy) * easePos - curH * 0.5);
             byte alpha = (byte)Math.Max(90, Math.Min(255, (int)Math.Round(95 + 160 * easeAlpha)));
 
             SetWindowPos(animHwnd, HWND_TOPMOST, curX, curY, curW, curH, SWP_NOACTIVATE);
@@ -521,9 +523,11 @@ public static class LiquidWinHostApp {
             int curW = Math.Max(24, (int)Math.Round(sw0 + (ow - sw0) * ease));
             int curH = Math.Max(24, (int)Math.Round(sh0 + (oh - sh0) * ease));
             double startCx = sx + sw0 * 0.5;
+            double startCy = sy + sh0 * 0.5;
             double originCx = ox + ow * 0.5;
+            double originCy = oy + oh * 0.5;
             int curX = (int)Math.Round(startCx + (originCx - startCx) * ease - curW * 0.5);
-            int curY = (int)Math.Round(sy + (oy - sy) * ease);
+            int curY = (int)Math.Round(startCy + (originCy - startCy) * ease - curH * 0.5);
             byte alpha = (byte)Math.Max(40, Math.Min(255, (int)Math.Round(255 - 200 * ease)));
 
             SetWindowPos(animHwnd, HWND_TOPMOST, curX, curY, curW, curH, SWP_NOACTIVATE);

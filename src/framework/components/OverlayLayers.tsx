@@ -15,7 +15,6 @@ import { LiquidGlassSurface } from './LiquidGlassSurface';
  */
 export const OverlayLayers: React.FC = () => {
   const {
-    mode,
     toasts,
     dismissToast,
     activePopover,
@@ -56,15 +55,15 @@ export const OverlayLayers: React.FC = () => {
     if (anchor === 'pill-top') {
       return {
         left: `calc(50% - ${Math.round(width / 2)}px)`,
-        top: 56,
-        maxHeight: Math.max(220, Math.max(vp.h, 640) - 72),
+        top: 80,
+        maxHeight: Math.max(220, Math.max(vp.h, 620) - 96),
       };
     }
     if (anchor === 'pill-bottom') {
       return {
         left: `calc(50% - ${Math.round(width / 2)}px)`,
-        bottom: 58,
-        maxHeight: Math.max(220, Math.max(vp.h, 640) - 76),
+        bottom: 84,
+        maxHeight: Math.max(220, Math.max(vp.h, 620) - 96),
       };
     }
 
@@ -93,11 +92,11 @@ export const OverlayLayers: React.FC = () => {
 
   return (
     <>
-      {/* Z-LAYER 20: Transient Island Toasts (bottom-centered when expanded so it never overlaps header tabs) */}
+      {/* Z-LAYER 20: Transient Island Toasts (floats cleanly near top so it never covers the bottom macOS Dock!) */}
       <div
         style={{
           position: 'fixed',
-          ...(mode === 'expanded' ? { bottom: 16 } : { top: 58 }),
+          top: 14,
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 20,

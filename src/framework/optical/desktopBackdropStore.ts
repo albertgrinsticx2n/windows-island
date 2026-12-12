@@ -20,17 +20,16 @@ export interface DesktopOpticalState {
 }
 
 /**
- * True Real-Time GPU Desktop Optical Backdrop Store.
+ * True Real-Time GPU Desktop Optical Backdrop Store (WebGL2 Single-Video Architecture).
  *
- * Uses Electron's WDA_EXCLUDEFROMCAPTURE (`setContentProtection(true)`) +
- * `getDisplayMedia` (Windows Graphics Capture / Direct3D11 zero-copy GPU texture)
- * to refract whatever is ACTUALLY behind the Liquid Island in real time —
- * dark editors, bright webpages, moving videos, desktop icons, or wallpaper —
- * with ZERO fake static blue wallpaper and ZERO hall-of-mirrors feedback loop.
+ * Maintains EXACTLY ONE offscreen `<video>` element decoding the real-time WGC
+ * desktop stream (`640x400..768x480 @ 8-14fps`), shared across all WebGL2 Liquid Glass
+ * surfaces (Dock tray + Expanded Hub) with ZERO duplicate video decoders.
  *
- * Also supports a 1-click "Screenshot Mode" that freezes the current live frame
- * and temporarily turns off WDA_EXCLUDEFROMCAPTURE so Snipping Tool (Win+Shift+S)
- * can capture the glass pixel-for-pixel.
+ * Built-in protections:
+ * - Synchronous cursor-proximity frame lock (`36px` halo) -> 0% mouse cursor ghost trail
+ * - Automatic fullscreen DirectX/Vulkan game pause -> 0% game interference
+ * - 1-click 12s Screenshot Mode -> disables WDA_EXCLUDEFROMCAPTURE cleanly for Win+Shift+S
  */
 class DesktopBackdropStore {
   private state: DesktopOpticalState = {
@@ -44,20 +43,25 @@ class DesktopBackdropStore {
     screenHeight: 1080,
     winX: 0,
     winY: 0,
-    winWidth: 660,
-    winHeight: 110,
+    winWidth: 1040,
+    winHeight: 620,
   };
 
   private listeners = new Set<() => void>();
+  private frameListeners = new Set<() => void>();
+  private videoEls = new Set<HTMLVideoElement>();
+  private sharedVideoEl: HTMLVideoElement | null = null;
+  private sharedFrozenImg: HTMLImageElement | null = null;
   private initialized = false;
   private startingPromise: Promise<boolean> | null = null;
   private highFpsActive = false;
   private screenshotTimer: number | null = null;
-  private videoEls = new Set<HTMLVideoElement>();
   private cursorNearGlass = false;
   private cursorResumeTimer: number | null = null;
   private nativeCursorExcluded = false;
   private pausedForGame = false;
+  private framePumpHandle: number | null = null;
+  private framePumpUsesVfc = false;
 
   init() {
     if (this.initialized || typeof window === 'undefined' || !desktopBridge.isElectron) return;
@@ -92,7 +96,6 @@ class DesktopBackdropStore {
     void desktopBridge.getWindowBounds().then(applyBounds);
     desktopBridge.onWindowBounds(applyBounds);
 
-    // Pause WGC live desktop capture cleanly whenever user enters a fullscreen DirectX/Vulkan game
     desktopBridge.onGameMode((inGame) => {
       if (inGame) {
         this.pauseForFullscreenGame();
@@ -104,12 +107,78 @@ class DesktopBackdropStore {
     void this.startLiveCapture();
   }
 
+  private ensureSharedVideo(): HTMLVideoElement {
+    if (!this.sharedVideoEl) {
+      const v = document.createElement('video');
+      v.muted = true;
+      v.playsInline = true;
+      v.autoplay = true;
+      this.sharedVideoEl = v;
+    }
+    return this.sharedVideoEl;
+  }
+
+  private stopFramePump() {
+    if (this.framePumpHandle === null) return;
+    if (this.framePumpUsesVfc && this.sharedVideoEl && 'cancelVideoFrameCallback' in this.sharedVideoEl) {
+      try {
+        (
+          this.sharedVideoEl as HTMLVideoElement & {
+            cancelVideoFrameCallback: (id: number) => void;
+          }
+        ).cancelVideoFrameCallback(this.framePumpHandle);
+      } catch {
+        // Ignore
+      }
+    } else {
+      window.clearInterval(this.framePumpHandle);
+    }
+    this.framePumpHandle = null;
+  }
+
+  private startFramePump() {
+    this.stopFramePump();
+    const v = this.sharedVideoEl;
+    if (!v) return;
+
+    const notify = () => {
+      if (this.state.mode === 'live' && v.readyState >= 2 && v.videoWidth > 0) {
+        for (const fn of this.frameListeners) fn();
+      }
+    };
+
+    const vfc = v as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+    };
+    if (typeof vfc.requestVideoFrameCallback === 'function') {
+      this.framePumpUsesVfc = true;
+      const tick = () => {
+        notify();
+        if (this.state.mode === 'live' && this.sharedVideoEl === v && vfc.requestVideoFrameCallback) {
+          this.framePumpHandle = vfc.requestVideoFrameCallback(tick);
+        } else {
+          this.framePumpHandle = null;
+        }
+      };
+      this.framePumpHandle = vfc.requestVideoFrameCallback(tick);
+    } else {
+      this.framePumpUsesVfc = false;
+      this.framePumpHandle = window.setInterval(() => {
+        if (!v.paused) notify();
+      }, 100);
+    }
+  }
+
   private pauseForFullscreenGame() {
     if (this.pausedForGame) return;
     this.pausedForGame = true;
     this.clearScreenshotTimer();
+    this.stopFramePump();
     if (this.state.liveStream) {
       this.state.liveStream.getTracks().forEach((t) => t.stop());
+    }
+    if (this.sharedVideoEl) {
+      this.sharedVideoEl.srcObject = null;
     }
     void desktopBridge.setContentProtection(false);
     this.state = {
@@ -139,20 +208,14 @@ class DesktopBackdropStore {
           return false;
         }
 
-        // Exclude Liquid Island itself from Windows WGC screen capture BEFORE starting stream
-        // so the captured desktop behind us has ZERO recursion / hall-of-mirrors!
         await desktopBridge.setContentProtection(true);
 
         const stream = await navigator.mediaDevices.getDisplayMedia({
           audio: false,
           video: {
-            // Optical frost (12-15px Gaussian blur) removes high-frequency detail anyway;
-            // capturing at 640x400..768x480 @ 8-14fps looks optically identical while
-            // slashing GPU/D3D11 VRAM & Chromium media memory by ~8x!
             frameRate: { ideal: this.highFpsActive ? 14 : 8, max: 16 },
             width: { ideal: 640, max: 768 },
             height: { ideal: 400, max: 480 },
-            // Standard Screen Capture spec constraint (future-proof when Chromium wires WGC IsCursorCaptureEnabled)
             cursor: 'never',
           } as MediaTrackConstraints,
         });
@@ -164,9 +227,6 @@ class DesktopBackdropStore {
           return false;
         }
 
-        // Chromium's Windows WGC capturer currently ignores `cursor: 'never'` and bakes the
-        // hardware mouse pointer into the captured video stream. Keep our proximity clean-frame
-        // hold active on Windows so moving the pointer over the glass NEVER leaves a cursor ghost trail.
         const isWindows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
         const trackSettings =
           typeof track.getSettings === 'function'
@@ -176,12 +236,29 @@ class DesktopBackdropStore {
 
         track.addEventListener('ended', () => {
           if (this.state.liveStream === stream) {
+            this.stopFramePump();
+            if (this.sharedVideoEl) this.sharedVideoEl.srcObject = null;
             this.state = { ...this.state, mode: 'none', liveStream: null };
             void desktopBridge.setContentProtection(false);
             this.emit();
           }
         });
 
+        const sharedV = this.ensureSharedVideo();
+        sharedV.srcObject = stream;
+        sharedV.addEventListener(
+          'loadeddata',
+          () => {
+            for (const fn of this.frameListeners) fn();
+            if (this.shouldHoldForCursor()) {
+              this.pauseVideoSafely(sharedV);
+            }
+          },
+          { once: true }
+        );
+        void sharedV.play().catch(() => {});
+
+        this.sharedFrozenImg = null;
         this.state = {
           ...this.state,
           mode: 'live',
@@ -189,10 +266,11 @@ class DesktopBackdropStore {
           frozenFrameUrl: null,
           screenshotCountdownSec: 0,
         };
+        this.startFramePump();
         this.emit();
         return true;
       } catch {
-        // Live capture unavailable (e.g. headless sandbox); never fake a blue wallpaper!
+        this.stopFramePump();
         await desktopBridge.setContentProtection(false);
         this.state = {
           ...this.state,
@@ -209,6 +287,23 @@ class DesktopBackdropStore {
     })();
 
     return this.startingPromise;
+  }
+
+  getSourceMedia(): HTMLVideoElement | HTMLImageElement | null {
+    if (this.state.mode === 'live' && this.sharedVideoEl && this.sharedVideoEl.readyState >= 2) {
+      return this.sharedVideoEl;
+    }
+    if (this.state.mode === 'frozen' && this.sharedFrozenImg && this.sharedFrozenImg.complete) {
+      return this.sharedFrozenImg;
+    }
+    return null;
+  }
+
+  onVideoFrame(fn: () => void): () => void {
+    this.frameListeners.add(fn);
+    return () => {
+      this.frameListeners.delete(fn);
+    };
   }
 
   private shouldHoldForCursor(): boolean {
@@ -233,11 +328,6 @@ class DesktopBackdropStore {
     }
   }
 
-  /**
-   * Registers a live optical `<video>` element so cursor-proximity freeze/resume
-   * runs synchronously (<0.05ms, zero React render latency) BEFORE Windows WGC's
-   * ~50ms capture pipeline can bake the approaching cursor into the glass texture.
-   */
   registerVideoElement(video: HTMLVideoElement): () => void {
     this.videoEls.add(video);
 
@@ -263,13 +353,6 @@ class DesktopBackdropStore {
     };
   }
 
-  /**
-   * Eliminates mouse cursor ghost trails inside real-time Liquid Glass:
-   * - When the pointer enters the 36px optical safety halo around any glass pill,
-   *   synchronously locks `<video>` onto the latest clean pre-approach desktop frame.
-   * - As soon as the pointer exits the halo (plus an 85ms WGC pipeline tail flush),
-   *   seamlessly resumes live real-time desktop refraction.
-   */
   setCursorNearGlass(near: boolean) {
     if (this.cursorNearGlass === near) return;
     this.cursorNearGlass = near;
@@ -282,6 +365,7 @@ class DesktopBackdropStore {
     if (this.nativeCursorExcluded) return;
 
     if (near) {
+      this.pauseVideoSafely(this.sharedVideoEl);
       for (const v of this.videoEls) {
         this.pauseVideoSafely(v);
       }
@@ -289,6 +373,7 @@ class DesktopBackdropStore {
       this.cursorResumeTimer = window.setTimeout(() => {
         this.cursorResumeTimer = null;
         if (!this.cursorNearGlass && this.state.mode === 'live') {
+          this.resumeVideoSafely(this.sharedVideoEl);
           for (const v of this.videoEls) {
             this.resumeVideoSafely(v);
           }
@@ -301,11 +386,6 @@ class DesktopBackdropStore {
     return this.shouldHoldForCursor();
   }
 
-  /**
-   * Adapts capture frame rate dynamically:
-   * - Idle top bar: ~8fps (~0.1% CPU, minimal GPU)
-   * - Active expanded/pinned island: ~14fps smooth real-time refraction
-   */
   setInteractiveFps(active: boolean) {
     if (this.highFpsActive === active) return;
     this.highFpsActive = active;
@@ -318,16 +398,16 @@ class DesktopBackdropStore {
       .catch(() => {});
   }
 
-  /**
-   * Freezes the current real-time desktop frame and disables WDA_EXCLUDEFROMCAPTURE
-   * for `durationSec` seconds so Windows Snipping Tool (Win+Shift+S) can capture Liquid Island!
-   */
   async enterScreenshotMode(durationSec = 12): Promise<void> {
     if (!desktopBridge.isElectron) return;
     this.clearScreenshotTimer();
+    this.stopFramePump();
 
     let frozenUrl: string | null = this.state.frozenFrameUrl;
-    const v = Array.from(this.videoEls).find((el) => el.videoWidth > 0 && el.videoHeight > 0) ?? null;
+    const v =
+      (this.sharedVideoEl && this.sharedVideoEl.videoWidth > 0 ? this.sharedVideoEl : null) ||
+      Array.from(this.videoEls).find((el) => el.videoWidth > 0 && el.videoHeight > 0) ||
+      null;
     if (v && v.videoWidth > 0 && v.videoHeight > 0) {
       try {
         const c = document.createElement('canvas');
@@ -343,11 +423,22 @@ class DesktopBackdropStore {
       }
     }
 
-    // Stop live capture cleanly while visible to screenshot tools
     if (this.state.liveStream) {
       this.state.liveStream.getTracks().forEach((t) => t.stop());
     }
+    if (this.sharedVideoEl) {
+      this.sharedVideoEl.srcObject = null;
+    }
     await desktopBridge.setContentProtection(false);
+
+    if (frozenUrl) {
+      const img = new Image();
+      img.onload = () => {
+        for (const fn of this.frameListeners) fn();
+      };
+      img.src = frozenUrl;
+      this.sharedFrozenImg = img;
+    }
 
     this.state = {
       ...this.state,

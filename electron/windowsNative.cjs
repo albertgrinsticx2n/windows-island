@@ -6,17 +6,16 @@ const path = require('path');
 
 const IS_WIN = process.platform === 'win32';
 const HOST_CS_SOURCE = path.join(__dirname, 'LiquidWinHost.cs');
-const LOCAL_BIN_EXE = path.join(__dirname, 'bin', 'LiquidWinHost.exe');
-const LOCAL_BIN_HASH = path.join(__dirname, 'bin', 'LiquidWinHost.sha1');
+const LOCAL_BIN_DIR = path.join(__dirname, 'bin');
 
 let nativeTaskbarHidden = false;
 let resolvedHostExe = '';
 let cachedFullscreenGame = { active: false, updatedAt: 0 };
 
 /**
- * Ensures the native Win32 GUI-subsystem host (`LiquidWinHost.exe`, /target:winexe) exists.
- * ZERO `powershell.exe` anywhere in the architecture -> architecturally IMPOSSIBLE to ever
- * flash a PowerShell or console window or interrupt fullscreen games!
+ * Ensures the native Win32 GUI-subsystem host (`LiquidWinHost-<hash>.exe`, /target:winexe) exists.
+ * Hash-versioned binary avoids Windows file-lock collisions when rebuilding while running, and
+ * has ZERO `powershell.exe` anywhere -> architecturally IMPOSSIBLE to flash a console window!
  */
 function ensureNativeHostExe() {
   if (!IS_WIN) return '';
@@ -24,29 +23,22 @@ function ensureNativeHostExe() {
 
   try {
     if (!fs.existsSync(HOST_CS_SOURCE)) {
-      if (fs.existsSync(LOCAL_BIN_EXE)) {
-        resolvedHostExe = LOCAL_BIN_EXE;
-        return LOCAL_BIN_EXE;
-      }
       return '';
     }
 
-    const srcHash = crypto.createHash('sha1').update(fs.readFileSync(HOST_CS_SOURCE)).digest('hex');
+    const srcHash = crypto.createHash('sha1').update(fs.readFileSync(HOST_CS_SOURCE)).digest('hex').slice(0, 12);
+    const localVersionedExe = path.join(LOCAL_BIN_DIR, `LiquidWinHost-${srcHash}.exe`);
 
-    // Fast path: prebuilt electron/bin/LiquidWinHost.exe already matches source hash (0ms!)
-    if (
-      fs.existsSync(LOCAL_BIN_EXE) &&
-      fs.existsSync(LOCAL_BIN_HASH) &&
-      fs.readFileSync(LOCAL_BIN_HASH, 'utf8').trim() === srcHash
-    ) {
-      resolvedHostExe = LOCAL_BIN_EXE;
-      return LOCAL_BIN_EXE;
+    // Fast path: prebuilt electron/bin/LiquidWinHost-<hash>.exe already exists (0ms!)
+    if (fs.existsSync(localVersionedExe)) {
+      resolvedHostExe = localVersionedExe;
+      return localVersionedExe;
     }
 
     // Fallback cache path in %TEMP% (works even if app directory is read-only)
     const cacheDir = path.join(os.tmpdir(), 'liquid-island-native');
     if (!fs.existsSync(cacheDir)) fs.mkdirSync(cacheDir, { recursive: true });
-    const tempExe = path.join(cacheDir, `LiquidWinHost-${srcHash.slice(0, 12)}.exe`);
+    const tempExe = path.join(cacheDir, `LiquidWinHost-${srcHash}.exe`);
     if (fs.existsSync(tempExe)) {
       resolvedHostExe = tempExe;
       return tempExe;
@@ -59,14 +51,9 @@ function ensureNativeHostExe() {
     ].find((p) => fs.existsSync(p));
 
     if (!cscBin) {
-      if (fs.existsSync(LOCAL_BIN_EXE)) {
-        resolvedHostExe = LOCAL_BIN_EXE;
-        return LOCAL_BIN_EXE;
-      }
       return '';
     }
 
-    // Compile once silently into %TEMP% (and copy to electron/bin if writable)
     execFileSync(
       cscBin,
       [
@@ -86,20 +73,16 @@ function ensureNativeHostExe() {
     if (fs.existsSync(tempExe)) {
       resolvedHostExe = tempExe;
       try {
-        fs.mkdirSync(path.dirname(LOCAL_BIN_EXE), { recursive: true });
-        fs.copyFileSync(tempExe, LOCAL_BIN_EXE);
-        fs.writeFileSync(LOCAL_BIN_HASH, srcHash, 'utf8');
-        resolvedHostExe = LOCAL_BIN_EXE;
+        fs.mkdirSync(LOCAL_BIN_DIR, { recursive: true });
+        fs.copyFileSync(tempExe, localVersionedExe);
+        resolvedHostExe = localVersionedExe;
       } catch {
         // Read-only app dir: tempExe works identically
       }
       return resolvedHostExe;
     }
   } catch {
-    if (fs.existsSync(LOCAL_BIN_EXE)) {
-      resolvedHostExe = LOCAL_BIN_EXE;
-      return LOCAL_BIN_EXE;
-    }
+    return '';
   }
   return '';
 }

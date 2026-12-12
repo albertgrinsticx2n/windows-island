@@ -10,15 +10,15 @@ if (process.platform !== 'win32') {
 const root = path.resolve(__dirname, '..');
 const csPath = path.join(root, 'electron', 'LiquidWinHost.cs');
 const outDir = path.join(root, 'electron', 'bin');
-const exePath = path.join(outDir, 'LiquidWinHost.exe');
-const hashPath = path.join(outDir, 'LiquidWinHost.sha1');
 
 if (!fs.existsSync(csPath)) {
   process.exit(0);
 }
 
-const hash = crypto.createHash('sha1').update(fs.readFileSync(csPath)).digest('hex');
-if (fs.existsSync(exePath) && fs.existsSync(hashPath) && fs.readFileSync(hashPath, 'utf8').trim() === hash) {
+const hash = crypto.createHash('sha1').update(fs.readFileSync(csPath)).digest('hex').slice(0, 12);
+const exePath = path.join(outDir, `LiquidWinHost-${hash}.exe`);
+
+if (fs.existsSync(exePath)) {
   process.exit(0);
 }
 
@@ -49,5 +49,14 @@ execFileSync(
   ],
   { windowsHide: true, stdio: 'inherit', timeout: 15000 }
 );
-fs.writeFileSync(hashPath, hash, 'utf8');
+
+// Best-effort cleanup of older unlocked host binaries
+try {
+  for (const f of fs.readdirSync(outDir)) {
+    if (f.startsWith('LiquidWinHost') && f.endsWith('.exe') && f !== path.basename(exePath)) {
+      try { fs.unlinkSync(path.join(outDir, f)); } catch {}
+    }
+  }
+} catch {}
+
 console.log('[LiquidWinHost] Built native Win32 GUI host:', exePath);

@@ -1,9 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useMotionValue, useSpring } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownToLine,
-  ArrowLeft,
-  ArrowRight,
   ArrowUpToLine,
   BatteryCharging,
   BatteryFull,
@@ -11,7 +9,6 @@ import {
   ChevronLeft,
   ChevronUp,
   CloudSun,
-  ExternalLink,
   FolderOpen,
   Layers,
   Minimize2,
@@ -26,7 +23,6 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
-  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -35,15 +31,12 @@ import { desktopBridge } from '../bridge/desktopBridge';
 import { useIsland } from '../IslandProvider';
 import { useLiveActivities } from '../LiveActivityBus';
 import { desktopBackdropStore, useDesktopOpticalBackdrop } from '../optical/desktopBackdropStore';
-import { pinnedAppsStore, usePinnedDockApps } from '../dock/pinnedAppsStore';
-import { AppIconTile, PinnedAppPickerSheet } from '../dock/PinnedAppPickerSheet';
+import { usePinnedDockApps } from '../dock/pinnedAppsStore';
+import { PinnedAppPickerSheet } from '../dock/PinnedAppPickerSheet';
+import { MacLiquidDock } from '../dock/MacLiquidDock';
 import {
-  SPRING_CONTENT_BLUR,
   SPRING_DRILLDOWN,
-  SPRING_GEL_TAP,
-  SPRING_ISLAND_COLLAPSE,
   SPRING_ISLAND_EXPAND,
-  SPRING_ISLAND_PEEK,
   SPRING_SATELLITE_BUD,
   SPRING_SHEET,
   SPRING_SNAPPY,
@@ -56,9 +49,9 @@ import { useLyricsStore } from '../../plugins/lyrics';
 import { LiquidGlassSurface } from './LiquidGlassSurface';
 
 const GLASS_THEMES: { id: GlassTheme; label: string; desc: string }[] = [
-  { id: 'obsidian', label: '纯透暗晶', desc: '100% 无色中立烟熏水晶玻璃，实时折射背后画面' },
-  { id: 'crystal', label: '纯净水晶', desc: 'iOS 26 风格高透无色水滴玻璃' },
-  { id: 'aurora', label: '棱镜极光', desc: '可选微弱彩光棱边折射' },
+  { id: 'obsidian', label: '曜石液晶', desc: '实时曲率折射 + 烟熏高对比通透液态玻璃' },
+  { id: 'crystal', label: '液态水滴', desc: 'macOS Tahoe / iOS 26 极透无色水滴折射' },
+  { id: 'aurora', label: '棱镜极光', desc: '增强 R/G/B 棱镜色散边缘折射玻璃' },
 ];
 
 function formatHHMM(d: Date): string {
@@ -326,7 +319,7 @@ interface DynamicIslandShellProps {
  * and Live Activities into ONE seamless Liquid Glass morphing island.
  */
 export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
-  placement = 'top',
+  placement = 'bottom',
   onPlacementChange,
 }) => {
   const {
@@ -339,45 +332,38 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
     glassTheme,
     activeSheet,
     pluginCtx,
-    handlePillPointerEnter,
-    handlePillPointerLeave,
-    cyclePlugin,
     handleBackdropClick,
   } = useIsland();
 
   const { primaryActivity } = useLiveActivities();
-  const { now, stats, windows: runningWindows, nativeTaskbarHidden, store: desktopStore } = useDesktopSystem();
+  const { now, stats, nativeTaskbarHidden, store: desktopStore } = useDesktopSystem();
   const { activeCity, weather } = useWeatherStore();
   const lyricsSnap = useLyricsStore();
   const opticalBackdrop = useDesktopOpticalBackdrop();
   const pinnedApps = usePinnedDockApps();
-  const [bouncingAppId, setBouncingAppId] = useState<string | null>(null);
-  const [hoveredAppId, setHoveredAppId] = useState<string | null>(null);
 
-  // Calmly refresh running window list once on boot + every 12s so pinned dock running-dots stay accurate
+  // Calmly refresh running window list once on boot + every 8s so macOS Dock open-app icons & running dots stay live
   useEffect(() => {
     if (!desktopBridge.isElectron) return;
-    const t0 = window.setTimeout(() => void desktopStore.pollAll(), 800);
+    const t0 = window.setTimeout(() => void desktopStore.pollAll(), 600);
     const interval = window.setInterval(() => {
       if (mode !== 'expanded') {
         void desktopStore.pollAll();
       }
-    }, 12000);
+    }, 8000);
     return () => {
       window.clearTimeout(t0);
       window.clearInterval(interval);
     };
   }, [desktopStore, mode]);
 
-  // Adapt real-time desktop capture FPS: 8fps idle (~0.1% CPU), 14fps when expanded
+  // Adapt real-time desktop capture FPS: 8fps idle (~0.1% CPU), 14fps when pinned expanded
   useEffect(() => {
     if (!desktopBridge.isElectron) return;
     desktopBackdropStore.setInteractiveFps(mode === 'expanded' && isPinned);
   }, [mode, isPinned]);
 
-  // Keep ONE rock-steady pre-allocated HWND across compact <-> expanded!
-  // ONLY call setWindowLayout when dock placement or full-height floating lyrics actually changes,
-  // completely eliminating the 150-300ms Windows DWM swapchain resize freeze on every click!
+  // Keep ONE rock-steady pre-allocated HWND across Dock <-> Expanded Hub!
   useLayoutEffect(() => {
     if (!desktopBridge.isElectron) return;
     desktopBridge.setWindowLayout({
@@ -394,24 +380,9 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
 
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [expandedHeight, setExpandedHeight] = useState<number>(460);
-  const [isPressingPill, setIsPressingPill] = useState(false);
-
-  // Subtle Apple magnetic spring pull on compact/peek hover (runs in Framer GPU loop, 0 React renders)
-  const rawMagX = useMotionValue(0);
-  const rawMagY = useMotionValue(0);
-  const magX = useSpring(rawMagX, { stiffness: 320, damping: 24, mass: 0.6 });
-  const magY = useSpring(rawMagY, { stiffness: 320, damping: 24, mass: 0.6 });
-
-  useEffect(() => {
-    if (mode === 'expanded') {
-      rawMagX.set(0);
-      rawMagY.set(0);
-    }
-  }, [mode, rawMagX, rawMagY]);
 
   const currentDetail = detailStack.length > 0 ? detailStack[detailStack.length - 1] : null;
 
-  // Measure expanded content height smoothly so the Liquid Glass pill morphs with zero distortion
   useLayoutEffect(() => {
     if (mode !== 'expanded') return;
     const node = contentRef.current;
@@ -422,12 +393,10 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
         Math.max(node.getBoundingClientRect().height, node.scrollHeight)
       );
       if (measured > 0) {
-        // In Electron, HWND expands asynchronously from 96/110px (compact/peek) to ~720px.
-        // Never clamp expandedHeight against the transient pre-resize compact innerHeight!
         const usableViewportH = desktopBridge.isElectron
-          ? Math.max(window.innerHeight, 660)
+          ? Math.max(window.innerHeight, 620)
           : window.innerHeight;
-        const maxH = Math.max(260, Math.min(608, usableViewportH - 32));
+        const maxH = Math.max(260, Math.min(542, usableViewportH - 96));
         setExpandedHeight(Math.min(Math.max(measured, 220), maxH));
       }
     };
@@ -444,35 +413,16 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
     };
   }, [mode, activePlugin?.id, currentDetail?.id, activeSheet?.id]);
 
-  useEffect(() => {
-    if (!isPressingPill) return;
-    const reset = () => setIsPressingPill(false);
-    window.addEventListener('pointerup', reset);
-    return () => window.removeEventListener('pointerup', reset);
-  }, [isPressingPill]);
-
   if (!activePlugin) return null;
 
-  // Expanded resting Top Dynamic Command Bar:
-  // Combines [Live Active Module Glance] | [Pinned Quick-Launch Software Dock + "+"] | [Search · Weather · Clock]
-  const dockSlotWidth = pinnedApps.length * 34 + 34; // icons + "+" button
-  const restingBarW = Math.min(820, Math.max(500, 260 + dockSlotWidth + 132));
   const expandedW = Math.max(activePlugin.expandedWidth ?? 568, 596);
-
-  const targetWidth = mode === 'expanded' ? expandedW : restingBarW;
-  const targetHeight =
-    mode !== 'expanded'
-      ? 44
-      : activeSheet
-        ? Math.max(expandedHeight, 468)
-        : expandedHeight;
-  const targetRadius = mode === 'expanded' ? 28 : 22;
+  const targetExpandedH = activeSheet ? Math.max(expandedHeight, 448) : expandedHeight;
 
   const openPinnedAppPicker = () => {
     pluginCtx.openSheet({
       id: 'pinned-app-picker',
-      title: '管理顶部岛快捷软件',
-      subtitle: '固定常用软件到顶部灵动岛，左键一键启动 / 聚焦窗口',
+      title: '管理 macOS 程序坞快捷软件',
+      subtitle: '固定常用软件到液态玻璃 Dock，左键原生 DWM 展开 / 收回窗口',
       render: (close) => <PinnedAppPickerSheet pluginCtx={pluginCtx} onClose={close} />,
     });
   };
@@ -674,426 +624,169 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
         />
       )}
 
-      {/* Z-LAYER 10: Single Unified Dynamic Island + Detached Live Activity Satellite */}
+      {/* Z-LAYER 10: Always-Steady macOS Liquid Glass Dock + Optional Detached Live Activity Satellite */}
       <div
         style={{
           position: 'fixed',
-          ...(placement === 'bottom' ? { bottom: 12 } : { top: 10 }),
+          ...(placement === 'bottom' ? { bottom: 10 } : { top: 10 }),
           left: '50%',
           transform: 'translateX(-50%)',
-          zIndex: 10,
+          zIndex: 12,
           display: 'flex',
           flexDirection: 'row',
-          alignItems: placement === 'bottom' ? 'flex-end' : 'flex-start',
-          gap: 8,
+          alignItems: 'center',
+          gap: 10,
           pointerEvents: 'none',
+          overflow: 'visible',
         }}
       >
-        <motion.div
-          data-island-interactive="true"
-          animate={{
-            width: targetWidth,
-            height: targetHeight,
-            borderRadius: targetRadius,
-            // Volume-preserving Apple Liquid Gel press squish (widens slightly as it compresses)
-            scaleX: isPressingPill ? 1.028 : 1,
-            scaleY: isPressingPill ? 0.945 : 1,
-          }}
-          transition={
-            isPressingPill
-              ? SPRING_GEL_TAP
-              : mode === 'expanded'
-                ? SPRING_ISLAND_EXPAND
-                : mode === 'peek'
-                  ? SPRING_ISLAND_PEEK
-                  : SPRING_ISLAND_COLLAPSE
-          }
-          onPointerEnter={handlePillPointerEnter}
-          onPointerMove={(e) => {
-            if (mode !== 'expanded') {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const nx = (e.clientX - (rect.left + rect.width / 2)) / Math.max(1, rect.width / 2);
-              const ny = (e.clientY - (rect.top + rect.height / 2)) / Math.max(1, rect.height / 2);
-              rawMagX.set(Math.max(-1, Math.min(1, nx)) * 1.4);
-              rawMagY.set(Math.max(-1, Math.min(1, ny)) * 0.8);
-            }
-          }}
-          onPointerLeave={() => {
-            rawMagX.set(0);
-            rawMagY.set(0);
-            handlePillPointerLeave();
-          }}
-          onContextMenu={handleOpenContextMenu}
-          onWheel={(e) => {
-            if (mode !== 'expanded' && plugins.length > 1) {
-              e.preventDefault();
-              cyclePlugin(e.deltaY > 0 ? 1 : -1);
-            }
-          }}
-          style={{
-            position: 'relative',
-            pointerEvents: 'auto',
-            overflow: 'hidden',
-            x: magX,
-            y: magY,
-            transformOrigin: placement === 'bottom' ? 'center bottom' : 'center top',
-            willChange: 'width, height, border-radius, transform',
-          }}
-        >
-          <LiquidGlassSurface
-            accentColor={activePlugin.accentColor}
-            morphKey={`${mode === 'expanded' ? 'exp' : 'col'}-${activePlugin.id}-${currentDetail?.id ?? ''}`}
-            style={{
-              width: '100%',
-              height: '100%',
-              borderRadius: 'inherit',
-            }}
-          >
-            {/* RESTING EXPANDED TOP COMMAND BAR WITH PINNED QUICK-LAUNCH APP DOCK */}
-            {mode !== 'expanded' && (
-              <div
+        <MacLiquidDock
+          placement={placement}
+          pluginCtx={pluginCtx}
+          onOpenPinnedPicker={openPinnedAppPicker}
+          onOpenContextMenu={handleOpenContextMenu}
+        />
+
+        {/* Apple Signature Detached Live Activity Satellite Pill next to the Dock */}
+        <AnimatePresence>
+          {showSatellite && primaryActivity && (
+            <motion.button
+              key={`satellite-${primaryActivity.id}`}
+              type="button"
+              data-island-interactive="true"
+              title={`实时活动：${primaryActivity.title} (${primaryActivity.statusText}) — 点击查看`}
+              initial={{ opacity: 0, scale: 0.55, x: -24 }}
+              animate={{ opacity: 1, scale: 1, x: 0 }}
+              exit={{ opacity: 0, scale: 0.55, x: -20 }}
+              whileHover={{ scale: 1.12, y: placement === 'bottom' ? -4 : 4 }}
+              whileTap={{ scale: 0.92 }}
+              transition={SPRING_SATELLITE_BUD}
+              onClick={() => {
+                pluginCtx.setActivePlugin('live-activities');
+                pluginCtx.expand();
+              }}
+              style={{
+                width: 48,
+                height: 48,
+                padding: 0,
+                border: 'none',
+                borderRadius: 999,
+                background: 'transparent',
+                cursor: 'pointer',
+                pointerEvents: 'auto',
+                flexShrink: 0,
+                alignSelf: 'center',
+              }}
+            >
+              <LiquidGlassSurface
+                elevated
+                enableRefraction={false}
+                accentColor={primaryActivity.accentColor}
                 style={{
                   width: '100%',
                   height: '100%',
+                  borderRadius: 999,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 8,
-                  padding: '0 10px 0 12px',
+                  justifyContent: 'center',
                 }}
               >
-                {/* Zone 1: Live Active Module Glance (click to unfold downward from top!) */}
                 <div
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`展开 ${activePlugin.name}`}
-                  title="点击向下展开灵动岛 · 滚轮切换模块"
-                  onPointerDown={(e) => {
-                    if (e.button === 0) setIsPressingPill(true);
-                  }}
-                  onClick={(e) => {
-                    if (e.button === 0) {
-                      setIsPressingPill(false);
-                      pluginCtx.expand();
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      pluginCtx.expand();
-                    }
-                  }}
                   style={{
-                    flex: 1,
-                    minWidth: 165,
+                    width: '100%',
                     height: '100%',
                     display: 'flex',
                     alignItems: 'center',
-                    cursor: 'pointer',
-                    overflow: 'hidden',
+                    justifyContent: 'center',
+                    position: 'relative',
                   }}
                 >
-                  <div style={{ width: '100%', minWidth: 0 }}>
-                    {activePlugin.renderCompact(pluginCtx)}
-                  </div>
-                </div>
-
-                {/* Zone 2: Pinned Quick-Launch Software Dock (Real Windows PNG Icons + Apple Dock Bounce) */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    paddingLeft: 8,
-                    paddingRight: 8,
-                    borderLeft: '1px solid var(--divider)',
-                    borderRight: '1px solid var(--divider)',
-                    flexShrink: 0,
-                    height: 30,
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {pinnedApps.map((app, idx) => {
-                    const runningWin = pinnedAppsStore.findRunningWindow(app, runningWindows);
-                    const isBouncing = bouncingAppId === app.id;
-                    const isHovered = hoveredAppId === app.id;
-                    return (
-                      <motion.button
-                        key={app.id}
-                        type="button"
-                        title={runningWin ? `${app.name}（运行中 · 左键聚焦 · 右键管理）` : `${app.name}（左键启动 · 右键管理）`}
-                        animate={
-                          isBouncing
-                            ? { y: [0, -7, 0, -3, 0], scale: [1, 1.15, 0.96, 1.05, 1] }
-                            : { y: 0, scale: 1 }
-                        }
-                        whileHover={{ scale: 1.18, y: -2 }}
-                        whileTap={{ scale: 0.9 }}
-                        transition={{ type: 'spring', stiffness: 520, damping: 22 }}
-                        onMouseEnter={() => setHoveredAppId(app.id)}
-                        onMouseLeave={() => setHoveredAppId((prev) => (prev === app.id ? null : prev))}
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          const btnEl = e.currentTarget;
-                          setBouncingAppId(app.id);
-                          window.setTimeout(() => {
-                            setBouncingAppId((curr) => (curr === app.id ? null : curr));
-                          }, 520);
-                          const outcome = await pinnedAppsStore.activateOrLaunch(app, runningWindows, btnEl);
-                          if (outcome === 'failed') {
-                            pluginCtx.pushToast({
-                              title: `无法启动 ${app.name}`,
-                              subtitle: '请右键移除或重新固定该应用',
-                              accentColor: '#f87171',
-                            });
-                          } else {
-                            window.setTimeout(() => void desktopStore.pollAll(), 550);
-                          }
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const btnEl = e.currentTarget;
-                          pluginCtx.openContextMenu({
-                            x: e.clientX,
-                            y: e.clientY,
-                            anchor: placement === 'bottom' ? 'pill-bottom' : 'pill-top',
-                            items: [
-                              {
-                                id: 'dock-open',
-                                label: runningWin ? `展开 / 聚焦 ${app.name}` : `启动 ${app.name}`,
-                                icon: <ExternalLink size={13} color="#38bdf8" />,
-                                onSelect: () => void pinnedAppsStore.activateOrLaunch(app, runningWindows, btnEl),
-                              },
-                              ...(runningWin
-                                ? [
-                                    {
-                                      id: 'dock-launch-new',
-                                      label: '新开一个窗口',
-                                      icon: <Plus size={13} />,
-                                      onSelect: () => void pinnedAppsStore.launchAppDirect(app, btnEl),
-                                    },
-                                  ]
-                                : []),
-                              ...(/^[a-zA-Z]:\\/.test(app.path)
-                                ? [
-                                    {
-                                      id: 'dock-reveal',
-                                      label: '打开文件所在位置',
-                                      icon: <FolderOpen size={13} />,
-                                      onSelect: () => void desktopBridge.revealSearchItem(app.path),
-                                    },
-                                  ]
-                                : []),
-                              {
-                                id: 'dock-move-left',
-                                label: '向左移动',
-                                icon: <ArrowLeft size={13} />,
-                                disabled: idx === 0,
-                                dividerBefore: true,
-                                onSelect: () => void pinnedAppsStore.moveApp(app.id, -1),
-                              },
-                              {
-                                id: 'dock-move-right',
-                                label: '向右移动',
-                                icon: <ArrowRight size={13} />,
-                                disabled: idx === pinnedApps.length - 1,
-                                onSelect: () => void pinnedAppsStore.moveApp(app.id, 1),
-                              },
-                              {
-                                id: 'dock-unpin',
-                                label: '从顶部岛取消固定',
-                                icon: <Trash2 size={13} />,
-                                danger: true,
-                                onSelect: () => {
-                                  void pinnedAppsStore.unpinApp(app.id);
-                                  pluginCtx.pushToast({
-                                    title: `已取消固定 ${app.name}`,
-                                    accentColor: '#94a3b8',
-                                  });
-                                },
-                              },
-                              {
-                                id: 'dock-manage-all',
-                                label: '添加 / 管理固定软件...',
-                                icon: <Plus size={13} color="#34d399" />,
-                                dividerBefore: true,
-                                onSelect: openPinnedAppPicker,
-                              },
-                            ],
-                          });
-                        }}
-                        style={{
-                          position: 'relative',
-                          width: 30,
-                          height: 30,
-                          padding: 0,
-                          borderRadius: 9,
-                          border: isHovered ? '1px solid rgba(255, 255, 255, 0.34)' : '1px solid transparent',
-                          background: isHovered ? 'rgba(255, 255, 255, 0.14)' : 'transparent',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          cursor: 'pointer',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <AppIconTile name={app.name} iconDataUrl={app.iconDataUrl} size={22} />
-                        {/* macOS-style running indicator dot */}
-                        {runningWin && (
-                          <span
-                            style={{
-                              position: 'absolute',
-                              bottom: 1,
-                              left: '50%',
-                              transform: 'translateX(-50%)',
-                              width: runningWin.isActive ? 8 : 3.5,
-                              height: 3,
-                              borderRadius: 999,
-                              background: runningWin.isActive ? '#38bdf8' : 'rgba(255, 255, 255, 0.78)',
-                              boxShadow: runningWin.isActive ? '0 0 6px rgba(56, 189, 248, 0.85)' : 'none',
-                              transition: 'width 0.18s ease',
-                            }}
-                          />
-                        )}
-                      </motion.button>
-                    );
-                  })}
-
-                  {/* "+" Add Shortcut to Top Island Button */}
-                  <motion.button
-                    type="button"
-                    title="添加或管理顶部岛软件快捷方式"
-                    whileHover={{ scale: 1.12 }}
-                    whileTap={{ scale: 0.9 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openPinnedAppPicker();
-                    }}
+                  <ActivityProgressRing
+                    percent={primaryActivity.progress}
+                    color={primaryActivity.accentColor}
+                    size={32}
+                    strokeWidth={2.5}
+                    paused={primaryActivity.paused}
+                  />
+                  <span
                     style={{
-                      width: 24,
-                      height: 24,
-                      padding: 0,
-                      borderRadius: 999,
-                      border: '1px dashed rgba(255, 255, 255, 0.28)',
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      color: 'var(--text-secondary)',
+                      position: 'absolute',
                       display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                      flexShrink: 0,
-                      marginLeft: 2,
+                      color: primaryActivity.accentColor,
                     }}
                   >
-                    <Plus size={12.5} />
-                  </motion.button>
+                    <ActivityKindIcon kind={primaryActivity.kind} size={13} />
+                  </span>
                 </div>
+              </LiquidGlassSurface>
+            </motion.button>
+          )}
+        </AnimatePresence>
+      </div>
 
-                {/* Zone 3: Quick Search + Weather + Clock Glance Wing */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    flexShrink: 0,
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="glass-icon-btn"
-                    style={{ width: 26, height: 26 }}
-                    title="聚合搜索软件 / 文件夹 / 文件 (Alt+Space)"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      pluginCtx.setActivePlugin('spotlight-search');
-                      pluginCtx.expand();
-                    }}
-                  >
-                    <Search size={12.5} />
-                  </button>
-
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    title="点击向下展开灵动岛"
-                    onPointerDown={(e) => {
-                      if (e.button === 0) setIsPressingPill(true);
-                    }}
-                    onClick={(e) => {
-                      if (e.button === 0) {
-                        setIsPressingPill(false);
-                        pluginCtx.expand();
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        pluginCtx.expand();
-                      }
-                    }}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      cursor: 'pointer',
-                      padding: '4px 4px',
-                      borderRadius: 10,
-                    }}
-                  >
-                    {activePlugin.id !== 'weather' && (
-                      <span
-                        className="tabular-nums"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 3,
-                          fontSize: 11.5,
-                          fontWeight: 600,
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        <CloudSun size={12.5} color="#38bdf8" />
-                        <span>{tempRounded}°</span>
-                      </span>
-                    )}
-                    <span
-                      className="tabular-nums"
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: 700,
-                        letterSpacing: '-0.01em',
-                        color: 'var(--text-primary)',
-                      }}
-                    >
-                      {formatHHMM(now)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* EXPANDED ALL-IN-ONE ISLAND HUB — APPLE DIRECTIONAL TOP-DOWN UNFOLD (ZERO BLUR LAG!) */}
-            {mode === 'expanded' && (
-              <motion.div
-                ref={contentRef}
-                initial={{
-                  opacity: 0,
-                  y: placement === 'bottom' ? 16 : -16,
-                  scaleY: 0.96,
-                }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  scaleY: 1,
-                  transition: SPRING_CONTENT_BLUR,
-                }}
+      {/* Z-LAYER 15: Pure-GPU Blooming Liquid Glass Control Hub (rises UPWARD out of bottom Dock / DOWNWARD from top!) */}
+      <AnimatePresence>
+        {mode === 'expanded' && (
+          <div
+            style={{
+              position: 'fixed',
+              ...(placement === 'bottom' ? { bottom: 82 } : { top: 82 }),
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 15,
+              pointerEvents: 'none',
+            }}
+          >
+            <motion.div
+              data-island-interactive="true"
+              initial={{
+                opacity: 0,
+                scale: 0.92,
+                y: placement === 'bottom' ? 22 : -22,
+              }}
+              animate={{
+                opacity: 1,
+                scale: 1,
+                y: 0,
+              }}
+              exit={{
+                opacity: 0,
+                scale: 0.94,
+                y: placement === 'bottom' ? 14 : -14,
+              }}
+              transition={SPRING_ISLAND_EXPAND}
+              onContextMenu={handleOpenContextMenu}
+              style={{
+                width: expandedW,
+                height: targetExpandedH,
+                borderRadius: 28,
+                position: 'relative',
+                pointerEvents: 'auto',
+                overflow: 'hidden',
+                transformOrigin: placement === 'bottom' ? 'center bottom' : 'center top',
+                willChange: 'transform, opacity',
+              }}
+            >
+              <LiquidGlassSurface
+                elevated
+                bevelWidth={26}
+                frostRadius={4.6}
+                accentColor={activePlugin.accentColor}
+                morphKey={`${activePlugin.id}-${currentDetail?.id ?? ''}`}
                 style={{
-                  width: expandedW,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  transformOrigin: placement === 'bottom' ? 'center bottom' : 'center top',
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: 'inherit',
                 }}
               >
+                <div
+                  ref={contentRef}
+                  style={{
+                    width: expandedW,
+                    display: 'flex',
+                    flexDirection: 'column',
+                  }}
+                >
                 {/* Expanded Header Bar */}
                 <div
                   style={{
@@ -1449,240 +1142,111 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
                     </button>
                   </div>
                 </div>
-              </motion.div>
-            )}
+                </div>
 
-            {/* Z-LAYER 30: Internal Modal Sheet Drawer */}
-            <AnimatePresence>
-              {mode === 'expanded' && activeSheet && (
-                <motion.div
-                  key={activeSheet.id}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.16 }}
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    zIndex: 30,
-                    background: 'var(--scrim)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    padding: 10,
-                  }}
-                  onClick={(e) => {
-                    if (e.target === e.currentTarget) pluginCtx.closeSheet();
-                  }}
-                >
-                  <motion.div
-                    initial={{
-                      opacity: 0,
-                      y: placement === 'bottom' ? 22 : -22,
-                      scale: 0.97,
-                    }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{
-                      opacity: 0,
-                      y: placement === 'bottom' ? 16 : -16,
-                      scale: 0.97,
-                    }}
-                    transition={SPRING_SHEET}
-                    style={{
-                      flex: 1,
-                      minHeight: 0,
-                      display: 'flex',
-                      transformOrigin: placement === 'bottom' ? 'center bottom' : 'center top',
-                    }}
-                  >
-                    <LiquidGlassSurface
-                      elevated
-                      enableRefraction={false}
+                {/* Z-LAYER 30: Internal Modal Sheet Drawer */}
+                <AnimatePresence>
+                  {activeSheet && (
+                    <motion.div
+                      key={activeSheet.id}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.16 }}
                       style={{
-                        width: '100%',
-                        height: '100%',
-                        borderRadius: 22,
+                        position: 'absolute',
+                        inset: 0,
+                        zIndex: 30,
+                        background: 'var(--scrim)',
                         display: 'flex',
                         flexDirection: 'column',
-                        overflow: 'hidden',
+                        padding: 10,
+                      }}
+                      onClick={(e) => {
+                        if (e.target === e.currentTarget) pluginCtx.closeSheet();
                       }}
                     >
-                      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-                        <div
+                      <motion.div
+                        initial={{
+                          opacity: 0,
+                          y: placement === 'bottom' ? 20 : -20,
+                          scale: 0.97,
+                        }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{
+                          opacity: 0,
+                          y: placement === 'bottom' ? 14 : -14,
+                          scale: 0.97,
+                        }}
+                        transition={SPRING_SHEET}
+                        style={{
+                          flex: 1,
+                          minHeight: 0,
+                          display: 'flex',
+                          transformOrigin: placement === 'bottom' ? 'center bottom' : 'center top',
+                        }}
+                      >
+                        <LiquidGlassSurface
+                          elevated
+                          enableRefraction={false}
                           style={{
+                            width: '100%',
+                            height: '100%',
+                            borderRadius: 22,
                             display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '12px 14px 10px',
-                            borderBottom: '1px solid var(--divider)',
-                            flexShrink: 0,
+                            flexDirection: 'column',
+                            overflow: 'hidden',
                           }}
                         >
-                          <div>
-                            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{activeSheet.title}</div>
-                            {activeSheet.subtitle && (
-                              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 1 }}>
-                                {activeSheet.subtitle}
+                          <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '12px 14px 10px',
+                                borderBottom: '1px solid var(--divider)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: 13.5, fontWeight: 600 }}>{activeSheet.title}</div>
+                                {activeSheet.subtitle && (
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 1 }}>
+                                    {activeSheet.subtitle}
+                                  </div>
+                                )}
                               </div>
-                            )}
+                              <button
+                                type="button"
+                                className="glass-icon-btn"
+                                title="关闭面板 (Esc)"
+                                onClick={pluginCtx.closeSheet}
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+
+                            <div
+                              className="glass-scroll"
+                              style={{
+                                flex: 1,
+                                minHeight: 0,
+                                padding: '12px 14px 14px',
+                              }}
+                            >
+                              {activeSheet.render(pluginCtx.closeSheet)}
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            className="glass-icon-btn"
-                            title="关闭面板 (Esc)"
-                            onClick={pluginCtx.closeSheet}
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-
-                        <div
-                          className="glass-scroll"
-                          style={{
-                            flex: 1,
-                            minHeight: 0,
-                            padding: '12px 14px 14px',
-                          }}
-                        >
-                          {activeSheet.render(pluginCtx.closeSheet)}
-                        </div>
-                      </div>
-                    </LiquidGlassSurface>
-                  </motion.div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </LiquidGlassSurface>
-        </motion.div>
-
-        {/* Apple Signature Split Satellite Pill — buds cleanly out of the main island like liquid mercury */}
-        <AnimatePresence>
-          {showSatellite && primaryActivity && (
-            <motion.button
-              key={`satellite-${primaryActivity.id}`}
-              type="button"
-              data-island-interactive="true"
-              title={`实时活动：${primaryActivity.title} (${primaryActivity.statusText}) — 点击查看`}
-              initial={{ opacity: 0, scale: 0.55, x: -28 }}
-              animate={{ opacity: 1, scale: 1, x: 0 }}
-              exit={{ opacity: 0, scale: 0.55, x: -24 }}
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scaleX: 1.08, scaleY: 0.88 }}
-              transition={SPRING_SATELLITE_BUD}
-              onClick={() => {
-                pluginCtx.setActivePlugin('live-activities');
-                pluginCtx.expand();
-              }}
-              style={{
-                width: 44,
-                height: 44,
-                padding: 0,
-                border: 'none',
-                borderRadius: 999,
-                background: 'transparent',
-                cursor: 'pointer',
-                pointerEvents: 'auto',
-                flexShrink: 0,
-                alignSelf: 'center',
-              }}
-            >
-              <LiquidGlassSurface
-                elevated
-                enableRefraction={false}
-                accentColor={primaryActivity.accentColor}
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  borderRadius: 999,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <div
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    position: 'relative',
-                  }}
-                >
-                  <ActivityProgressRing
-                    percent={primaryActivity.progress}
-                    color={primaryActivity.accentColor}
-                    size={mode === 'peek' ? 32 : 28}
-                    strokeWidth={2.5}
-                    paused={primaryActivity.paused}
-                  />
-                  <span
-                    style={{
-                      position: 'absolute',
-                      display: 'flex',
-                      color: primaryActivity.accentColor,
-                    }}
-                  >
-                    <ActivityKindIcon kind={primaryActivity.kind} size={mode === 'peek' ? 13 : 11.5} />
-                  </span>
-                </div>
+                        </LiquidGlassSurface>
+                      </motion.div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </LiquidGlassSurface>
-            </motion.button>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* macOS-Style Floating Glass Tooltip Below/Above Hovered Pinned App Icon */}
-      <AnimatePresence>
-        {mode !== 'expanded' && hoveredAppId && (() => {
-          const hoveredApp = pinnedApps.find((a) => a.id === hoveredAppId);
-          if (!hoveredApp) return null;
-          const isRunning = Boolean(pinnedAppsStore.findRunningWindow(hoveredApp, runningWindows));
-          return (
-            <motion.div
-              key={hoveredApp.id}
-              initial={{ opacity: 0, y: placement === 'bottom' ? 6 : -6, scale: 0.94 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: placement === 'bottom' ? 4 : -4, scale: 0.96 }}
-              transition={{ duration: 0.14 }}
-              style={{
-                position: 'fixed',
-                ...(placement === 'bottom' ? { bottom: 62 } : { top: 60 }),
-                left: '50%',
-                transform: 'translateX(-50%)',
-                zIndex: 18,
-                pointerEvents: 'none',
-                padding: '4px 10px',
-                borderRadius: 999,
-                background: 'rgba(18, 18, 22, 0.84)',
-                border: '1px solid rgba(255, 255, 255, 0.22)',
-                boxShadow: '0 8px 20px -4px rgba(0, 0, 0, 0.45)',
-                color: 'rgba(255, 255, 255, 0.96)',
-                fontSize: 11.5,
-                fontWeight: 600,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {isRunning && (
-                <span
-                  style={{
-                    width: 5.5,
-                    height: 5.5,
-                    borderRadius: 999,
-                    background: '#34d399',
-                    boxShadow: '0 0 6px rgba(52, 211, 153, 0.85)',
-                  }}
-                />
-              )}
-              <span>{hoveredApp.name}</span>
-              <span style={{ fontSize: 10, color: 'rgba(220, 220, 228, 0.62)', fontWeight: 400 }}>
-                {isRunning ? '点击聚焦' : '点击启动'}
-              </span>
             </motion.div>
-          );
-        })()}
+          </div>
+        )}
       </AnimatePresence>
     </>
   );
