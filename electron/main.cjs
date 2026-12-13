@@ -32,8 +32,51 @@ let webhookServer = null;
 let gameGuardTimer = null;
 let hiddenForGame = false;
 let capturePausedForGame = false;
-let backdropCaptureInFlight = false;
-let lastBackdropHash = '';
+let magFeedHostHwnd = '';
+
+function getMainWindowHwndNum(win) {
+  if (!win || win.isDestroyed()) return 0;
+  try {
+    const buf = win.getNativeWindowHandle();
+    if (buf.length >= 8) return Number(buf.readBigInt64LE(0));
+    return buf.readInt32LE(0);
+  } catch {
+    return 0;
+  }
+}
+
+async function ensureMagFeedSynced(win) {
+  if (!win || win.isDestroyed() || capturePausedForGame || hiddenForGame) return '';
+  try {
+    const hwnd = getMainWindowHwndNum(win);
+    const primary = screen.getPrimaryDisplay();
+    const scale = primary.scaleFactor || 1;
+    const b = win.getBounds();
+    const phys =
+      typeof screen.dipToScreenRect === 'function'
+        ? screen.dipToScreenRect(win, b)
+        : {
+            x: Math.round(b.x * scale),
+            y: Math.round(b.y * scale),
+            width: Math.round(b.width * scale),
+            height: Math.round(b.height * scale),
+          };
+    const res = await windowsNative.startMagFeed(
+      hwnd,
+      phys.x,
+      phys.y,
+      Math.max(16, phys.width),
+      Math.max(16, phys.height)
+    );
+    if (res && res.ok && res.hostHwnd) {
+      magFeedHostHwnd = String(res.hostHwnd);
+      return magFeedHostHwnd;
+    }
+  } catch {
+    // Non-fatal
+  }
+  return '';
+}
 
 function getDataDir() {
   const dir = path.join(app.getPath('userData'), 'liquid-island-data');
@@ -190,6 +233,7 @@ function positionWindowOverlay(win, nextState) {
     win.setResizable(false);
   }
   emitWindowBounds(win);
+  void ensureMagFeedSynced(win);
 }
 
 function createWindow() {
@@ -239,7 +283,9 @@ function createWindow() {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.showInactive();
       mainWindow.setAlwaysOnTop(true, 'floating');
+      mainWindow.setContentProtection(false);
       emitWindowBounds(mainWindow);
+      void ensureMagFeedSynced(mainWindow);
     }
   });
 
@@ -591,112 +637,23 @@ ipcMain.handle('island:get-window-bounds', () => {
   };
 });
 
-ipcMain.handle('island:set-content-protection', (_event, enabled) => {
+// ALWAYS keep WDA_NONE (setContentProtection(false)) on Liquid Island!
+// Because our live 60fps desktop backdrop comes from Windows Magnification API's
+// MW_FILTERMODE_EXCLUDE host window, Liquid Island NEVER needs WDA_EXCLUDEFROMCAPTURE
+// and remains 100% visible in Win+Shift+S / QQ / WeChat / OBS / PrtScn screenshots FOREVER!
+ipcMain.handle('island:set-content-protection', () => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     try {
-      mainWindow.setContentProtection(Boolean(enabled));
-      return true;
+      mainWindow.setContentProtection(false);
     } catch {
-      return false;
+      // Ignore
     }
   }
-  return false;
+  return true;
 });
 
-ipcMain.handle('island:capture-backdrop-region', async (_event, { force = false } = {}) => {
-  if (
-    !mainWindow ||
-    mainWindow.isDestroyed() ||
-    !mainWindow.isVisible() ||
-    capturePausedForGame ||
-    hiddenForGame ||
-    backdropCaptureInFlight
-  ) {
-    return { skipped: true };
-  }
-
-  backdropCaptureInFlight = true;
-  try {
-    const primary = screen.getPrimaryDisplay();
-    const scale = primary.scaleFactor || 1;
-    const b = mainWindow.getBounds();
-    const phys =
-      typeof screen.dipToScreenRect === 'function'
-        ? screen.dipToScreenRect(mainWindow, b)
-        : {
-            x: Math.round(b.x * scale),
-            y: Math.round(b.y * scale),
-            width: Math.round(b.width * scale),
-            height: Math.round(b.height * scale),
-          };
-    const outScale = Math.min(1, 960 / Math.max(1, b.width));
-    const outW = Math.max(16, Math.round(b.width * outScale));
-    const outH = Math.max(16, Math.round(b.height * outScale));
-
-    // Zero-WDA fast change check first: when desktop behind the island hasn't changed,
-    // NEVER pulse setContentProtection(true) -> 100.0% screenshot visibility on Win+Shift+S / QQ / WeChat!
-    if (!force && lastBackdropHash) {
-      const check = await windowsNative.checkBackdropDirty(
-        phys.x,
-        phys.y,
-        Math.max(16, phys.width),
-        Math.max(16, phys.height)
-      );
-      if (check?.skipped) {
-        return { skipped: true };
-      }
-      if (!check?.dirty) {
-        return {
-          changed: false,
-          winX: b.x,
-          winY: b.y,
-          winWidth: b.width,
-          winHeight: b.height,
-        };
-      }
-    }
-
-    // Only pulse WDA_EXCLUDEFROMCAPTURE for ~28ms when desktop behind the glass ACTUALLY changed!
-    mainWindow.setContentProtection(true);
-    await new Promise((r) => setTimeout(r, 28));
-
-    if (!mainWindow || mainWindow.isDestroyed() || capturePausedForGame || hiddenForGame) {
-      return { skipped: true };
-    }
-
-    const res = await windowsNative.captureScreenRegion(
-      phys.x,
-      phys.y,
-      Math.max(16, phys.width),
-      Math.max(16, phys.height),
-      outW,
-      outH,
-      force ? '' : lastBackdropHash
-    );
-
-    if (res && res.hash) {
-      lastBackdropHash = res.hash;
-    }
-
-    return {
-      ...(res || { changed: false }),
-      winX: b.x,
-      winY: b.y,
-      winWidth: b.width,
-      winHeight: b.height,
-    };
-  } catch {
-    return { changed: false };
-  } finally {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      try {
-        mainWindow.setContentProtection(false);
-      } catch {
-        // Ignore
-      }
-    }
-    backdropCaptureInFlight = false;
-  }
+ipcMain.handle('island:capture-backdrop-region', async () => {
+  return { skipped: true };
 });
 
 ipcMain.handle('island:search-query', (_event, { query, category }) => {
@@ -759,16 +716,36 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
-    // Grant real-time primary display capture to Liquid Island renderer for genuine live glass refraction
+    // Grant TRUE 60 FPS Zero-WDA live desktop backdrop capture via Windows Magnification API
+    // (`LIQUID_MAG_FEED_HOST` excludes Liquid Island's HWND via DWM's private filter list,
+    // so Liquid Island NEVER sets WDA_EXCLUDEFROMCAPTURE and NEVER vanishes in screenshots!)
     session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
       try {
-        const primary = screen.getPrimaryDisplay();
-        const sources = await desktopCapturer.getSources({
-          types: ['screen'],
-          thumbnailSize: { width: 1, height: 1 },
-        });
-        const match =
-          sources.find((s) => String(s.display_id) === String(primary.id)) || sources[0];
+        if (!mainWindow || mainWindow.isDestroyed() || capturePausedForGame) {
+          callback({});
+          return;
+        }
+        const hostHwnd = await ensureMagFeedSynced(mainWindow);
+        if (!hostHwnd) {
+          callback({});
+          return;
+        }
+        const findMagSource = async () => {
+          const sources = await desktopCapturer.getSources({
+            types: ['window'],
+            thumbnailSize: { width: 0, height: 0 },
+          });
+          return (
+            sources.find((s) => s.id === `window:${hostHwnd}:0`) ||
+            sources.find((s) => s.name === 'LIQUID_MAG_FEED_HOST') ||
+            null
+          );
+        };
+        let match = await findMagSource();
+        if (!match) {
+          await new Promise((r) => setTimeout(r, 140));
+          match = await findMagSource();
+        }
         callback(match ? { video: match } : {});
       } catch {
         callback({});
@@ -794,6 +771,10 @@ if (!gotSingleInstanceLock) {
         const guard = await windowsNative.getGameGuardState();
         if (guard.pauseCapture !== capturePausedForGame) {
           capturePausedForGame = guard.pauseCapture;
+          if (guard.pauseCapture) {
+            magFeedHostHwnd = '';
+            void windowsNative.stopMagFeed();
+          }
           try { mainWindow.webContents.send('island:game-mode', guard.pauseCapture); } catch {}
         }
         if (guard.hideOverlay && !hiddenForGame) {
@@ -846,6 +827,7 @@ if (!gotSingleInstanceLock) {
 }
 
 app.on('will-quit', () => {
+  void windowsNative.stopMagFeed();
   windowsNative.restoreNativeTaskbarSync();
   globalShortcut.unregisterAll();
   if (gameGuardTimer) {

@@ -569,14 +569,14 @@ export const DynamicIslandShell: React.FC<DynamicIslandShellProps> = ({
       items.push(
         {
           id: 'refresh-glass-backdrop',
-          label: '立即刷新实时液态玻璃背景（已原生支持直接截屏）',
+          label: '重置 60FPS 实时液态玻璃采集（支持直接截屏）',
           icon: <Camera size={13} color="#34d399" />,
           dividerBefore: true,
           onSelect: () => {
-            void desktopBackdropStore.captureOnce(true);
+            void desktopBackdropStore.restartLiveStream();
             pluginCtx.pushToast({
-              title: '已刷新实时液态玻璃背景',
-              subtitle: 'Win+Shift+S / QQ / 微信截屏可直接保留灵动岛',
+              title: '已重置实时液态玻璃引擎',
+              subtitle: 'Win+Shift+S / QQ / 微信截屏全程原生保留灵动岛',
               accentColor: '#34d399',
             });
           },

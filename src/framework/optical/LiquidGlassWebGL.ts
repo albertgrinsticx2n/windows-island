@@ -135,23 +135,28 @@ void main() {
     glassCol = uTheme < 0.5 ? vec3(0.92, 0.93, 0.95) : vec3(0.08, 0.085, 0.098);
   }
 
-  // Adaptive readability veil: keep curved outer bevel ultra-clear wet liquid crystal,
-  // transitioning smoothly into balanced optical contrast across the center text area
+  // Apple-style adaptive readability veil: keep curved outer bevel ultra-clear wet liquid crystal,
+  // and dynamically deepen the interior ONLY when refracting pure bright-white pages (QQ/Chrome/Settings)
+  // so typography stays razor-sharp on both dark wallpapers and bright #FFFFFF windows!
   float interiorMask = smoothstep(0.10, 0.88, t);
+  float bgLuma = dot(glassCol, vec3(0.2126, 0.7152, 0.0722));
   if (uTheme < 0.5) {
-    // PURE CLEAR LIQUID CRYSTAL (iOS 26 / macOS Tahoe Clear)
+    // PURE CLEAR LIQUID CRYSTAL (iOS 26 / macOS Tahoe Clear — dark text)
+    float darkBoost = smoothstep(0.45, 0.08, bgLuma) * 0.22;
     float rimVeil = uElevated > 0.5 ? 0.08 : 0.05;
-    float coreVeil = uElevated > 0.5 ? 0.38 : 0.20;
+    float coreVeil = (uElevated > 0.5 ? 0.40 : 0.22) + darkBoost;
     glassCol = mix(glassCol, vec3(0.965, 0.97, 0.98), mix(rimVeil, coreVeil, interiorMask));
   } else if (uTheme < 1.5) {
     // SMOKED OBSIDIAN LIQUID CRYSTAL (Default — colorless crystal + sharp white typography)
+    float brightBoost = smoothstep(0.48, 0.92, bgLuma) * 0.24;
     float rimVeil = uElevated > 0.5 ? 0.09 : 0.07;
-    float coreVeil = uElevated > 0.5 ? 0.40 : 0.24;
+    float coreVeil = (uElevated > 0.5 ? 0.40 : 0.24) + brightBoost;
     glassCol = mix(glassCol, vec3(0.055, 0.058, 0.068), mix(rimVeil, coreVeil, interiorMask));
   } else {
     // AURORA PRISMATIC LIQUID CRYSTAL
+    float brightBoost = smoothstep(0.48, 0.92, bgLuma) * 0.22;
     float rimVeil = uElevated > 0.5 ? 0.09 : 0.07;
-    float coreVeil = uElevated > 0.5 ? 0.36 : 0.22;
+    float coreVeil = (uElevated > 0.5 ? 0.36 : 0.22) + brightBoost;
     glassCol = mix(glassCol, vec3(0.065, 0.075, 0.115), mix(rimVeil, coreVeil, interiorMask));
   }
 

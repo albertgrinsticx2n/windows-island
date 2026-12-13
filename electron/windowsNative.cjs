@@ -712,6 +712,28 @@ async function queryWindowsSystemIndex(query, limit = 18) {
   return res.ok && Array.isArray(res.data) ? res.data : [];
 }
 
+async function startMagFeed(excludeHwnd, x, y, w, h) {
+  if (!IS_WIN || w < 16 || h < 16) return { ok: false, hostHwnd: '' };
+  const res = await callWorker(
+    'start_mag_feed',
+    {
+      excludeHwnd: Number(excludeHwnd) || 0,
+      x: Math.round(x),
+      y: Math.round(y),
+      w: Math.round(w),
+      h: Math.round(h),
+    },
+    3000
+  );
+  return res.ok && res.data && typeof res.data === 'object' ? res.data : { ok: false, hostHwnd: '' };
+}
+
+async function stopMagFeed() {
+  if (!IS_WIN) return true;
+  await callWorker('stop_mag_feed', {}, 1500);
+  return true;
+}
+
 async function checkBackdropDirty(x, y, w, h) {
   if (!IS_WIN || w < 16 || h < 16) return { dirty: false, skipped: false };
   const res = await callWorker(
@@ -769,6 +791,8 @@ module.exports = {
   getMediaSession,
   sendMediaControl,
   getActiveDownloads,
+  startMagFeed,
+  stopMagFeed,
   checkBackdropDirty,
   captureScreenRegion,
   getWallpaperBackdrop,

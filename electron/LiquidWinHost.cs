@@ -135,6 +135,201 @@ public static class LiquidWinHostApp {
   [DllImport("shell32.dll")]
   private static extern int SHQueryUserNotificationState(out int pquns);
 
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  private static extern IntPtr CreateWindowEx(
+    int dwExStyle, string lpClassName, string lpWindowName, int dwStyle,
+    int x, int y, int nWidth, int nHeight,
+    IntPtr hWndParent, IntPtr hMenu, IntPtr hInstance, IntPtr lpParam);
+
+  [DllImport("user32.dll")]
+  private static extern bool DestroyWindow(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+  [DllImport("Magnification.dll")]
+  private static extern bool MagInitialize();
+
+  [DllImport("Magnification.dll")]
+  private static extern bool MagUninitialize();
+
+  [DllImport("Magnification.dll")]
+  private static extern bool MagSetWindowSource(IntPtr hwnd, RECT rect);
+
+  [DllImport("Magnification.dll")]
+  private static extern bool MagSetWindowFilterList(IntPtr hwnd, int dwFilterMode, int count, IntPtr[] pHWND);
+
+  // =========================================================================
+  // Zero-WDA 60 FPS Live Desktop Magnifier Feed (Windows Magnification API)
+  // Excludes Liquid Island's HWND inside DWM's private magnifier filter list
+  // WITHOUT ever setting WDA_EXCLUDEFROMCAPTURE on Liquid Island!
+  // -> 100% visible in Win+Shift+S / QQ / WeChat / OBS screenshots FOREVER!
+  // -> True 60 FPS GPU real-time refraction when dragging windows behind glass!
+  // -> 0% mouse cursor ghosting (MS_SHOWMAGNIFIEDCURSOR is disabled)!
+  // =========================================================================
+
+  private static readonly object MagLock = new object();
+  private static System.Threading.Thread MagThread = null;
+  private static IntPtr MagHostHwnd = IntPtr.Zero;
+  private static IntPtr MagChildHwnd = IntPtr.Zero;
+  private static long MagExcludeHwndVal = 0;
+  private static RECT MagTargetRect;
+  private static volatile bool MagNeedsUpdate = false;
+  private static volatile bool MagStopRequested = false;
+
+  private static Dictionary<string, object> StartOrUpdateMagFeed(long excludeHwndVal, int x, int y, int w, int h) {
+    if (w < 16 || h < 16) {
+      return new Dictionary<string, object> { { "ok", false }, { "error", "invalid size" } };
+    }
+
+    System.Threading.ManualResetEvent readyEv = null;
+    lock (MagLock) {
+      MagExcludeHwndVal = excludeHwndVal;
+      MagTargetRect = new RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
+      MagStopRequested = false;
+
+      if (MagThread != null && MagThread.IsAlive && MagHostHwnd != IntPtr.Zero) {
+        MagNeedsUpdate = true;
+        return new Dictionary<string, object> {
+          { "ok", true },
+          { "hostHwnd", MagHostHwnd.ToInt64().ToString() },
+        };
+      }
+
+      MagHostHwnd = IntPtr.Zero;
+      MagChildHwnd = IntPtr.Zero;
+      readyEv = new System.Threading.ManualResetEvent(false);
+
+      var t = new System.Threading.Thread(() => {
+        IntPtr host = IntPtr.Zero;
+        IntPtr child = IntPtr.Zero;
+        bool magInited = false;
+        try {
+          magInited = MagInitialize();
+          if (!magInited) {
+            readyEv.Set();
+            return;
+          }
+
+          RECT r;
+          long exVal;
+          lock (MagLock) {
+            r = MagTargetRect;
+            exVal = MagExcludeHwndVal;
+          }
+          int rw = Math.Max(16, r.Right - r.Left);
+          int rh = Math.Max(16, r.Bottom - r.Top);
+
+          const int WS_CHILD = 0x40000000;
+          const int WS_VISIBLE = 0x10000000;
+          const int WS_POPUP = unchecked((int)0x80000000);
+          const int WS_EX_LAYERED = 0x00080000;
+          const int WS_EX_TRANSPARENT = 0x00000020;
+          const int WS_EX_TOOLWINDOW = 0x00000080;
+          const int WS_EX_NOACTIVATE = 0x08000000;
+          const int MW_FILTERMODE_EXCLUDE = 0;
+
+          // Invisible-to-eye (alpha=1/255) click-through bottom-most host captured natively by WGC
+          host = CreateWindowEx(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            "STATIC", "LIQUID_MAG_FEED_HOST", WS_POPUP | WS_VISIBLE,
+            r.Left, r.Top, rw, rh, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero
+          );
+          if (host == IntPtr.Zero) {
+            readyEv.Set();
+            return;
+          }
+          SetLayeredWindowAttributes(host, 0, 1, 2); // LWA_ALPHA = 2
+          SetWindowPos(host, new IntPtr(1), r.Left, r.Top, rw, rh, SWP_NOACTIVATE); // HWND_BOTTOM
+
+          // Child Magnifier without MS_SHOWMAGNIFIEDCURSOR -> 0% cursor ghosting!
+          child = CreateWindowEx(
+            0, "Magnifier", "LiquidMagChild", WS_CHILD | WS_VISIBLE,
+            0, 0, rw, rh, host, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero
+          );
+          if (child == IntPtr.Zero) {
+            DestroyWindow(host);
+            readyEv.Set();
+            return;
+          }
+
+          var filterList = exVal != 0
+            ? new IntPtr[] { new IntPtr(exVal), host }
+            : new IntPtr[] { host };
+          MagSetWindowFilterList(child, MW_FILTERMODE_EXCLUDE, filterList.Length, filterList);
+          MagSetWindowSource(child, r);
+
+          lock (MagLock) {
+            MagHostHwnd = host;
+            MagChildHwnd = child;
+            MagNeedsUpdate = false;
+          }
+          readyEv.Set();
+
+          var timer = new Timer { Interval = 16 }; // True 60 FPS DWM live surface refresh
+          timer.Tick += (s, e) => {
+            if (MagStopRequested) {
+              timer.Stop();
+              timer.Dispose();
+              Application.ExitThread();
+              return;
+            }
+            RECT curRect;
+            long curEx;
+            bool needUpd;
+            lock (MagLock) {
+              curRect = MagTargetRect;
+              curEx = MagExcludeHwndVal;
+              needUpd = MagNeedsUpdate;
+              MagNeedsUpdate = false;
+            }
+            if (needUpd) {
+              int nw = Math.Max(16, curRect.Right - curRect.Left);
+              int nh = Math.Max(16, curRect.Bottom - curRect.Top);
+              SetWindowPos(host, new IntPtr(1), curRect.Left, curRect.Top, nw, nh, SWP_NOACTIVATE);
+              SetWindowPos(child, IntPtr.Zero, 0, 0, nw, nh, 0x0004 | SWP_NOACTIVATE); // SWP_NOZORDER
+              var nextFilter = curEx != 0
+                ? new IntPtr[] { new IntPtr(curEx), host }
+                : new IntPtr[] { host };
+              MagSetWindowFilterList(child, MW_FILTERMODE_EXCLUDE, nextFilter.Length, nextFilter);
+            }
+            MagSetWindowSource(child, curRect);
+          };
+          timer.Start();
+          Application.Run();
+        } catch {
+          try { readyEv.Set(); } catch { }
+        } finally {
+          lock (MagLock) {
+            if (MagHostHwnd == host) MagHostHwnd = IntPtr.Zero;
+            if (MagChildHwnd == child) MagChildHwnd = IntPtr.Zero;
+          }
+          if (child != IntPtr.Zero) { try { DestroyWindow(child); } catch { } }
+          if (host != IntPtr.Zero) { try { DestroyWindow(host); } catch { } }
+          if (magInited) { try { MagUninitialize(); } catch { } }
+        }
+      });
+      t.IsBackground = true;
+      t.SetApartmentState(System.Threading.ApartmentState.STA);
+      MagThread = t;
+      t.Start();
+    }
+
+    readyEv.WaitOne(1800);
+    readyEv.Dispose();
+    long hVal;
+    lock (MagLock) { hVal = MagHostHwnd.ToInt64(); }
+    return new Dictionary<string, object> {
+      { "ok", hVal != 0 },
+      { "hostHwnd", hVal != 0 ? hVal.ToString() : "" },
+    };
+  }
+
+  private static bool StopMagFeed() {
+    MagStopRequested = true;
+    return true;
+  }
+
   // =========================================================================
   // Anti-Cheat & Game Process Protection Lists
   // NEVER call OpenProcess / FileVersionInfo on anti-cheat protected processes!
@@ -1160,6 +1355,18 @@ public static class LiquidWinHostApp {
           }
           case "system_search":
             data = QuerySystemIndex(GetStr(req, "query", ""), GetInt(req, "limit", 18));
+            break;
+          case "start_mag_feed":
+            data = StartOrUpdateMagFeed(
+              GetLong(req, "excludeHwnd", 0),
+              GetInt(req, "x", 0),
+              GetInt(req, "y", 0),
+              GetInt(req, "w", 0),
+              GetInt(req, "h", 0)
+            );
+            break;
+          case "stop_mag_feed":
+            data = StopMagFeed();
             break;
           case "check_backdrop_dirty":
             data = CheckBackdropDirty(

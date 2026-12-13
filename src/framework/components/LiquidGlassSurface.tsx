@@ -112,8 +112,8 @@ export const LiquidGlassSurface = React.forwardRef<HTMLDivElement, LiquidGlassSu
     const hasLiveOptical =
       enableRefraction &&
       desktopBridge.isElectron &&
-      optical.mode === 'region' &&
-      optical.hasBackdropImage;
+      optical.mode === 'live' &&
+      Boolean(optical.liveStream);
 
     const renderNow = useCallback((uploadTexture: boolean) => {
       const renderer = rendererRef.current;
