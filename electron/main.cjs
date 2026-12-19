@@ -12,6 +12,7 @@ const {
   shell,
 } = require('electron');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const windowsNative = require('./windowsNative.cjs');
 const antigravityUsage = require('./antigravityUsage.cjs');
@@ -28,6 +29,7 @@ app.commandLine.appendSwitch('renderer-process-limit', '1');
 let mainWindow = null;
 let tray = null;
 let feedWatcher = null;
+let codexWatcher = null;
 let webhookServer = null;
 let gameGuardTimer = null;
 let hiddenForGame = false;
@@ -446,6 +448,29 @@ function setupQuotaFeedWatcher() {
   }
 }
 
+/**
+ * Watches `~/.codex/sessions` recursively on Windows (~0% CPU native ReadDirectoryChangesW)
+ * so ChatGPT Plus / Codex rate-limit quota updates within ~1.2s of every turn!
+ */
+function setupCodexWatcher() {
+  const sessionsDir = path.join(os.homedir(), '.codex', 'sessions');
+  if (!fs.existsSync(sessionsDir)) return;
+  let debounceTimer = null;
+  try {
+    codexWatcher = fs.watch(sessionsDir, { recursive: true }, (_eventType, filename) => {
+      if (filename && !String(filename).endsWith('.jsonl')) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('island:codex-session-changed');
+        }
+      }, 1200);
+    });
+  } catch {
+    // Non-fatal if recursive watch unavailable
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Existing IPC Handlers (kept intact)
 // ---------------------------------------------------------------------------
@@ -755,6 +780,7 @@ if (!gotSingleInstanceLock) {
     createWindow();
     createTray();
     setupQuotaFeedWatcher();
+    setupCodexWatcher();
     webhookServer = startLocalQuotaWebhook((payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('island:quota-feed-update', payload);
@@ -837,6 +863,10 @@ app.on('will-quit', () => {
   if (feedWatcher) {
     feedWatcher.close();
     feedWatcher = null;
+  }
+  if (codexWatcher) {
+    codexWatcher.close();
+    codexWatcher = null;
   }
   if (webhookServer) {
     webhookServer.close();

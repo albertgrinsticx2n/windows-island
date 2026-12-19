@@ -164,6 +164,13 @@ export const desktopBridge: ElectronIslandBridge = {
     return () => {};
   },
 
+  onCodexSessionChanged(listener) {
+    if (window.islandBridge?.onCodexSessionChanged) {
+      return window.islandBridge.onCodexSessionChanged(listener);
+    }
+    return () => {};
+  },
+
   onWindowBlur(listener) {
     if (window.islandBridge?.onWindowBlur) {
       return window.islandBridge.onWindowBlur(listener);

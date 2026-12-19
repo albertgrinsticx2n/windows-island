@@ -358,18 +358,45 @@ async function runHiddenCli(bin, args = [], timeoutMs = 15000) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Clean Native Window Focus / Minimize / Launch (ZERO cross-process DWM hijacking!)
+// 3. Safe Apple Top-Down Window Unfold / Upward Collapse (Game & Anti-Cheat Safe!)
 // ---------------------------------------------------------------------------
 
-async function animateFocusWindow(hwnd) {
-  return windowAction(hwnd, 'focus');
+function normalizeOrigin(origin) {
+  if (!origin || typeof origin !== 'object') return { ox: 0, oy: 0, ow: 0, oh: 0 };
+  return {
+    ox: Math.round(Number(origin.x) || 0),
+    oy: Math.round(Number(origin.y) || 0),
+    ow: Math.round(Number(origin.width) || 0),
+    oh: Math.round(Number(origin.height) || 0),
+  };
 }
 
-async function animateMinimizeWindow(hwnd) {
-  return windowAction(hwnd, 'minimize');
+async function animateFocusWindow(hwnd, origin) {
+  const num = Number(hwnd);
+  if (!IS_WIN || !Number.isFinite(num) || num <= 0) return false;
+  const o = normalizeOrigin(origin);
+  const res = await callWorker('animate_focus', { hwnd: Math.trunc(num), ...o }, 2500);
+  windowsCache.updatedAt = 0;
+  if (res.ok && res.data) return true;
+  return windowAction(num, 'focus');
 }
 
-async function animateLaunchApp(targetPath, appId, _origin, shell) {
+async function animateMinimizeWindow(hwnd, origin) {
+  const num = Number(hwnd);
+  if (!IS_WIN || !Number.isFinite(num) || num <= 0) return false;
+  const o = normalizeOrigin(origin);
+  const res = await callWorker('animate_minimize', { hwnd: Math.trunc(num), ...o }, 2500);
+  windowsCache.updatedAt = 0;
+  if (res.ok && res.data) return true;
+  return windowAction(num, 'minimize');
+}
+
+async function animateLaunchApp(targetPath, appId, origin, shell) {
+  if (IS_WIN) {
+    const o = normalizeOrigin(origin);
+    // Start pre-launch watcher right before launching so the new app unfolds downward from the clicked Top Dock icon
+    await callWorker('animate_launch_watch', { excludePid: process.pid, ...o }, 800);
+  }
   if (appId) {
     try {
       spawn('explorer.exe', [`shell:AppsFolder\\${appId}`], {

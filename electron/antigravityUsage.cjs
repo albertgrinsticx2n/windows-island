@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 
 const FIVE_HOURS_MS = 5 * 3600 * 1000;
-const OFFICIAL_QUOTA_TTL_MS = 5 * 60 * 1000; // 5min background cache (avoids frequent CLI spawns!)
+const OFFICIAL_QUOTA_TTL_MS = 45 * 1000; // 45s fresh cache for real-time accuracy without CLI spam
 
 /**
  * Resolves any model slug into its TRUE model family — NEVER splitting by
@@ -474,7 +474,30 @@ async function scanAntigravityUsage(forceRefresh = false, windowsNative = null) 
 
 let codexLastCache = { key: '', report: null };
 
-function readTailUtf8(filePath, maxBytes = 98304) {
+function readHeadUtf8(filePath, maxBytes = 24576) {
+  let fd = null;
+  try {
+    const st = fs.statSync(filePath);
+    const len = Math.min(st.size, maxBytes);
+    if (len <= 0) return '';
+    const buf = Buffer.allocUnsafe(len);
+    fd = fs.openSync(filePath, 'r');
+    fs.readSync(fd, buf, 0, len, 0);
+    return buf.toString('utf8');
+  } catch {
+    return '';
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore
+      }
+    }
+  }
+}
+
+function readTailUtf8(filePath, maxBytes = 524288) {
   let fd = null;
   try {
     const st = fs.statSync(filePath);
@@ -497,7 +520,14 @@ function readTailUtf8(filePath, maxBytes = 98304) {
   }
 }
 
-function findNewestCodexFiles(dir, limit = 5) {
+function hasUsableRateLimits(rl) {
+  if (!rl || typeof rl !== 'object') return false;
+  const hasPrimary = rl.primary && typeof rl.primary.used_percent === 'number';
+  const hasSecondary = rl.secondary && typeof rl.secondary.used_percent === 'number';
+  return Boolean(hasPrimary || hasSecondary);
+}
+
+function findNewestCodexFiles(dir, limit = 8) {
   const results = [];
   function walk(d) {
     if (!fs.existsSync(d)) return;
@@ -529,7 +559,7 @@ function findNewestCodexFiles(dir, limit = 5) {
 function scanCodexUsage() {
   const sessionsDir = path.join(os.homedir(), '.codex', 'sessions');
   const now = Date.now();
-  const { total, newest } = findNewestCodexFiles(sessionsDir, 4);
+  const { total, newest } = findNewestCodexFiles(sessionsDir, 8);
 
   if (newest.length === 0) {
     return {
@@ -569,10 +599,15 @@ function scanCodexUsage() {
   let newestRateTs = 0;
   let newestRate = null;
   let latestModel = '';
+  let latestModelTs = 0;
 
+  // Scan ALL newest session files (do NOT stop on a null `limit_id: "premium"` event!)
+  // and select the strictly newest event that carries real primary/secondary rate_limits.
   for (const file of newest) {
-    const tail = readTailUtf8(file.path, 98304);
+    const tail = readTailUtf8(file.path, 524288);
     const lines = tail.split('\n');
+    let foundRateInFile = false;
+
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i];
       if (!line) continue;
@@ -583,19 +618,52 @@ function scanCodexUsage() {
       } catch {
         continue;
       }
-      if (!latestModel && obj.type === 'turn_context' && obj.payload && typeof obj.payload.model === 'string') {
-        latestModel = obj.payload.model.trim();
+
+      const ts = obj.timestamp ? Date.parse(obj.timestamp) : file.mtimeMs;
+      if (
+        obj.type === 'turn_context' &&
+        obj.payload &&
+        typeof obj.payload.model === 'string' &&
+        obj.payload.model.trim()
+      ) {
+        if (ts >= latestModelTs) {
+          latestModelTs = ts;
+          latestModel = obj.payload.model.trim();
+        }
       }
-      if (obj.type === 'event_msg' && obj.payload && obj.payload.type === 'token_count' && obj.payload.rate_limits) {
-        const ts = obj.timestamp ? Date.parse(obj.timestamp) : file.mtimeMs;
+
+      if (
+        !foundRateInFile &&
+        obj.type === 'event_msg' &&
+        obj.payload &&
+        obj.payload.type === 'token_count' &&
+        hasUsableRateLimits(obj.payload.rate_limits)
+      ) {
+        foundRateInFile = true;
         if (ts >= newestRateTs) {
           newestRateTs = ts;
           newestRate = obj.payload.rate_limits;
         }
       }
-      if (newestRate && latestModel) break;
     }
-    if (newestRate && latestModel) break;
+
+    // Fallback: if this newest file had no turn_context in its 512KB tail, check its 24KB header
+    if (!latestModel) {
+      const head = readHeadUtf8(file.path, 24576);
+      for (const line of head.split('\n')) {
+        if (!line.includes('turn_context')) continue;
+        try {
+          const obj = JSON.parse(line);
+          if (obj.type === 'turn_context' && obj.payload && typeof obj.payload.model === 'string' && obj.payload.model.trim()) {
+            latestModel = obj.payload.model.trim();
+            latestModelTs = file.mtimeMs;
+            break;
+          }
+        } catch {
+          // Ignore
+        }
+      }
+    }
   }
 
   if (!newestRate) {

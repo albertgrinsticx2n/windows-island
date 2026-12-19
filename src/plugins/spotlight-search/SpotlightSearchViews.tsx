@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { desktopBridge } from '../../framework/bridge/desktopBridge';
-import { pinnedAppsStore, usePinnedDockApps } from '../../framework/dock/pinnedAppsStore';
+import { getElementPhysicalScreenRect, pinnedAppsStore, usePinnedDockApps } from '../../framework/dock/pinnedAppsStore';
 import { SPRING_SNAPPY } from '../../framework/motion/springs';
 import type {
   ContextMenuItem,
@@ -525,12 +525,21 @@ export const SpotlightExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({ 
       }
 
       if (item.kind === 'window' && item.windowHwnd) {
-        await desktopStore.runWindowAction(item.windowHwnd, 'focus');
+        const selectedEl = rowRefs.current.get(selectedIndex) ?? null;
+        await desktopStore.runWindowAction(item.windowHwnd, 'focus', selectedEl);
         if (!ctx.isPinned) ctx.collapse();
         return;
       }
 
-      const ok = await desktopBridge.openSearchItem({ path: item.path, appId: item.appId });
+      const selectedEl = rowRefs.current.get(selectedIndex) ?? null;
+      const ok =
+        desktopBridge.isElectron && item.kind === 'app'
+          ? await desktopBridge.animateLaunchApp(
+              item.path,
+              item.appId,
+              getElementPhysicalScreenRect(selectedEl)
+            )
+          : await desktopBridge.openSearchItem({ path: item.path, appId: item.appId });
       ctx.pushToast({
         title: ok ? `已打开 ${item.name}` : `无法打开 ${item.name}`,
         accentColor: ok ? '#38bdf8' : '#f87171',

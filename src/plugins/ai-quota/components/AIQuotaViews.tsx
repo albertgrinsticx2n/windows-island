@@ -263,6 +263,11 @@ export const AIQuotaExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({ ct
   const [filter, setFilter] = useState<'all' | 'multi' | 'low'>('all');
   const [syncingAll, setSyncingAll] = useState(false);
 
+  // Immediately refresh ChatGPT/Codex, DeepSeek & Antigravity whenever panel opens (12s cooldown)
+  React.useEffect(() => {
+    void quotaStore.refreshOnExpand();
+  }, []);
+
   const lowCount = useMemo(
     () =>
       providers.filter((p) => p.models.some((m) => getQuotaPercent(m) <= 35)).length,

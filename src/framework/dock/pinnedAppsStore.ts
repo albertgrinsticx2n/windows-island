@@ -319,7 +319,12 @@ class PinnedAppsStore {
     return null;
   }
 
-  async launchAppDirect(app: PinnedDockApp): Promise<boolean> {
+  async launchAppDirect(app: PinnedDockApp, triggerEl?: HTMLElement | null): Promise<boolean> {
+    const origin = getElementPhysicalScreenRect(triggerEl);
+    if (desktopBridge.isElectron) {
+      const ok = await desktopBridge.animateLaunchApp(app.path, app.appId, origin);
+      if (ok) return true;
+    }
     if (app.appId || /^[a-zA-Z]:\\/.test(app.path) || app.path.startsWith('shell:')) {
       const ok = await desktopBridge.openSearchItem({ path: app.path, appId: app.appId });
       if (ok) return true;
@@ -329,19 +334,21 @@ class PinnedAppsStore {
 
   async activateOrLaunch(
     app: PinnedDockApp,
-    windows: RunningWindowInfo[]
+    windows: RunningWindowInfo[],
+    triggerEl?: HTMLElement | null
   ): Promise<'focused' | 'minimized' | 'launched' | 'failed'> {
+    const origin = getElementPhysicalScreenRect(triggerEl);
     const running = this.findRunningWindow(app, windows);
     if (running) {
       if (running.isActive && !running.isMinimized) {
-        const ok = await desktopBridge.windowAction(running.id, 'minimize');
+        const ok = await desktopBridge.animateMinimizeWindow(running.id, origin);
         if (ok) return 'minimized';
       } else {
-        const ok = await desktopBridge.windowAction(running.id, 'focus');
+        const ok = await desktopBridge.animateFocusWindow(running.id, origin);
         if (ok) return 'focused';
       }
     }
-    const launched = await this.launchAppDirect(app);
+    const launched = await this.launchAppDirect(app, triggerEl);
     return launched ? 'launched' : 'failed';
   }
 

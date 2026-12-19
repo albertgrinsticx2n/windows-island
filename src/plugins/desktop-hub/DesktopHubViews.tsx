@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { desktopBridge } from '../../framework/bridge/desktopBridge';
-import { pinnedAppsStore } from '../../framework/dock/pinnedAppsStore';
+import { getElementPhysicalScreenRect, pinnedAppsStore } from '../../framework/dock/pinnedAppsStore';
 import { SPRING_SNAPPY } from '../../framework/motion/springs';
 import type {
   ContextMenuItem,
@@ -183,9 +183,30 @@ class DesktopSystemStore {
     }
   }
 
-  async runWindowAction(hwnd: number, action: WindowActionKind): Promise<boolean> {
-    const ok = await desktopBridge.windowAction(hwnd, action);
-    window.setTimeout(() => void this.pollAll(), 260);
+  async runWindowAction(
+    hwnd: number,
+    action: WindowActionKind,
+    triggerEl?: HTMLElement | null
+  ): Promise<boolean> {
+    let ok = false;
+    if (desktopBridge.isElectron && (action === 'focus' || action === 'minimize' || action === 'toggle_focus')) {
+      const origin = getElementPhysicalScreenRect(triggerEl);
+      if (action === 'minimize') {
+        ok = await desktopBridge.animateMinimizeWindow(hwnd, origin);
+      } else if (action === 'focus') {
+        ok = await desktopBridge.animateFocusWindow(hwnd, origin);
+      } else {
+        const win = this.windows.find((w) => w.id === hwnd);
+        if (win && win.isActive && !win.isMinimized) {
+          ok = await desktopBridge.animateMinimizeWindow(hwnd, origin);
+        } else {
+          ok = await desktopBridge.animateFocusWindow(hwnd, origin);
+        }
+      }
+    } else {
+      ok = await desktopBridge.windowAction(hwnd, action);
+    }
+    window.setTimeout(() => void this.pollAll(), 450);
     return ok;
   }
 
@@ -597,6 +618,7 @@ export const DesktopHubExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({
     (e: React.MouseEvent, win: RunningWindowInfo) => {
       e.preventDefault();
       e.stopPropagation();
+      const anchorEl = e.currentTarget as HTMLElement;
       const friendly = win.displayName || win.processName || win.title;
 
       const items: ContextMenuItem[] = [
@@ -605,7 +627,7 @@ export const DesktopHubExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({
           label: '切换至前台',
           icon: <ExternalLink size={13} color="#38bdf8" />,
           onSelect: () => {
-            void store.runWindowAction(win.id, 'focus');
+            void store.runWindowAction(win.id, 'focus', anchorEl);
             if (!ctx.isPinned) ctx.collapse();
           },
         },
@@ -613,7 +635,7 @@ export const DesktopHubExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({
           id: 'win-minimize',
           label: win.isMinimized ? '还原窗口' : '最小化',
           icon: <Minimize2 size={13} />,
-          onSelect: () => void store.runWindowAction(win.id, win.isMinimized ? 'focus' : 'minimize'),
+          onSelect: () => void store.runWindowAction(win.id, win.isMinimized ? 'focus' : 'minimize', anchorEl),
         },
         {
           id: 'win-maximize',
@@ -905,15 +927,15 @@ export const DesktopHubExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({
                     role="button"
                     tabIndex={0}
                     title={`${friendly}\n${win.title}${win.pid ? ` · PID ${win.pid}` : ''}\n左键切换 · 右键更多操作`}
-                    onClick={() => {
-                      void store.runWindowAction(win.id, 'toggle_focus');
+                    onClick={(e) => {
+                      void store.runWindowAction(win.id, 'toggle_focus', e.currentTarget);
                       if (!win.isActive && !ctx.isPinned) ctx.collapse();
                     }}
                     onContextMenu={(e) => openWindowContextMenu(e, win)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        void store.runWindowAction(win.id, 'focus');
+                        void store.runWindowAction(win.id, 'focus', e.currentTarget);
                       }
                     }}
                     className="glass-subcard glass-subcard-interactive"
@@ -1002,7 +1024,7 @@ export const DesktopHubExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({
                         className="glass-icon-btn"
                         style={{ width: 21, height: 21 }}
                         title={win.isMinimized ? '还原' : '最小化'}
-                        onClick={() => void store.runWindowAction(win.id, win.isMinimized ? 'focus' : 'minimize')}
+                        onClick={(e) => void store.runWindowAction(win.id, win.isMinimized ? 'focus' : 'minimize', e.currentTarget)}
                       >
                         <Minimize2 size={10} />
                       </button>
@@ -1287,8 +1309,12 @@ export const DesktopHubExpandedView: React.FC<{ ctx: IslandPluginContext }> = ({
                 whileHover={{ y: -2, scale: 1.03 }}
                 whileTap={{ scale: 0.94 }}
                 transition={SPRING_SNAPPY}
-                onClick={() => {
-                  void desktopBridge.launchApp(app.target);
+                onClick={(e) => {
+                  if (desktopBridge.isElectron) {
+                    void desktopBridge.animateLaunchApp(app.target, undefined, getElementPhysicalScreenRect(e.currentTarget));
+                  } else {
+                    void desktopBridge.launchApp(app.target);
+                  }
                   ctx.pushToast({ title: `启动 ${app.name}`, accentColor: app.color });
                 }}
                 className="glass-subcard glass-subcard-interactive"

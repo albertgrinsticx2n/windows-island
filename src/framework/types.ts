@@ -390,6 +390,7 @@ export interface ElectronIslandBridge {
   quitApp: () => void;
   onTrayCommand: (listener: (command: string) => void) => () => void;
   onQuotaFeedUpdate: (listener: (payload: unknown) => void) => () => void;
+  onCodexSessionChanged: (listener: () => void) => () => void;
   onWindowBlur: (listener: () => void) => () => void;
   onGameMode: (listener: (active: boolean) => void) => () => void;
 

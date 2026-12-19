@@ -18,6 +18,8 @@ class QuotaStore {
   private resetListeners = new Set<ResetEventListener>();
   private clockTimer: number | null = null;
   private telemetryTimer: number | null = null;
+  private agTimer: number | null = null;
+  private lastExpandSyncMs = 0;
   private nowMs: number = Date.now();
 
   constructor() {
@@ -36,10 +38,18 @@ class QuotaStore {
       void this.persist();
     }
 
-    // Immediately pull REAL local Antigravity + Codex/ChatGPT Plus telemetry & env APIs
-    await this.syncAntigravityLocal();
-    await this.syncCodexLocal();
+    // Immediately pull REAL local Antigravity + Codex/ChatGPT Plus + ALL API providers (DeepSeek/OpenRouter/etc.)!
     await this.autoAttachEnvProviders();
+    await Promise.all([
+      this.syncAntigravityLocal(),
+      this.syncCodexLocal(),
+      this.syncAllApiProviders(),
+    ]);
+
+    // Real-time fs.watch push from `~/.codex/sessions` -> updates ChatGPT/Codex within ~1.2s of every turn!
+    desktopBridge.onCodexSessionChanged(() => {
+      void this.syncCodexLocal();
+    });
 
     // Watch external quota-feed.json & localhost:47891 webhook updates
     desktopBridge.onQuotaFeedUpdate((payload) => {
@@ -85,12 +95,49 @@ class QuotaStore {
   }
 
   private startLivePolling() {
-    if (this.telemetryTimer !== null) return;
-    // Calm 2-minute background sync (avoids frequent CLI/disk wakeups; manual refresh is instant)
-    this.telemetryTimer = window.setInterval(() => {
-      void this.syncAntigravityLocal();
-      void this.syncCodexLocal();
-    }, 120000);
+    if (this.telemetryTimer === null) {
+      // Crisp 30-second live refresh for ChatGPT/Codex & Official APIs (DeepSeek, OpenRouter, Moonshot, etc.)
+      this.telemetryTimer = window.setInterval(() => {
+        void this.syncCodexLocal();
+        void this.syncAllApiProviders();
+      }, 30000);
+    }
+    if (this.agTimer === null) {
+      // 90-second background sync for Antigravity official CLI (instant on expand / manual refresh)
+      this.agTimer = window.setInterval(() => {
+        void this.syncAntigravityLocal();
+      }, 90000);
+    }
+  }
+
+  /**
+   * Immediately refreshes all official API balance providers (DeepSeek, OpenRouter, Moonshot, SiliconFlow, Custom JSON).
+   */
+  async syncAllApiProviders(): Promise<number> {
+    const targets = this.providers.filter(
+      (p) =>
+        p.syncConfig.mode !== 'local' &&
+        p.syncConfig.mode !== 'antigravity-local' &&
+        p.syncConfig.mode !== 'codex-local'
+    );
+    if (targets.length === 0) return 0;
+    const results = await Promise.all(targets.map((p) => this.syncProvider(p.id)));
+    return results.filter((r) => r.ok).length;
+  }
+
+  /**
+   * Called automatically when the user expands the AI Quota panel so ChatGPT, DeepSeek & Antigravity
+   * always show fresh real-time numbers (debounced to 12s to avoid rapid-click spam).
+   */
+  async refreshOnExpand(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastExpandSyncMs < 12000) return;
+    this.lastExpandSyncMs = now;
+    await Promise.all([
+      this.syncCodexLocal(),
+      this.syncAllApiProviders(),
+      this.syncAntigravityLocal(false),
+    ]);
   }
 
   /**
@@ -101,6 +148,10 @@ class QuotaStore {
     if (!report || !report.ok || (!report.primary && !report.secondary)) {
       return { ok: false, message: '未检测到本机 Codex / ChatGPT 速率日志' };
     }
+
+    const observedLabel = report.lastObservedAt
+      ? new Date(report.lastObservedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+      : '';
 
     const models: ModelQuota[] = [];
     if (report.primary) {
@@ -116,7 +167,7 @@ class QuotaStore {
         resetIntervalHours: hours,
         resetRuleLabel: report.primary.alreadyReset
           ? `OpenAI 官方实测 · ${hours}h 窗口已重置`
-          : `OpenAI 官方实测 · 每 ${hours} 小时滚动`,
+          : `OpenAI 实时遥测 · 每 ${hours}h 滚动${observedLabel ? ` · ${observedLabel} 更新` : ''}`,
         color: '#10b981',
       });
     }
@@ -131,7 +182,7 @@ class QuotaStore {
         unit: 'percent',
         resetAt: report.secondary.resetAt,
         resetIntervalHours: days * 24,
-        resetRuleLabel: `OpenAI 官方实测 · ${days} 天周期`,
+        resetRuleLabel: `OpenAI 实时遥测 · ${days}天周期${observedLabel ? ` · ${observedLabel} 更新` : ''}`,
         color: '#2dd4bf',
       });
     }
@@ -679,6 +730,8 @@ class QuotaStore {
       let remaining: number | null = null;
       let limit: number | null = null;
       let unit: ModelQuota['unit'] | null = null;
+      let detailRuleLabel: string | null = null;
+      const syncTimeLabel = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 
       if (cfg.mode === 'openrouter') {
         const dataObj = (res.data as { data?: { limit?: number | null; limit_remaining?: number | null; usage?: number } }).data;
@@ -694,11 +747,33 @@ class QuotaStore {
           }
         }
       } else if (cfg.mode === 'deepseek') {
-        const infos = (res.data as { balance_infos?: { currency?: string; total_balance?: string }[] }).balance_infos;
-        if (Array.isArray(infos) && infos[0]?.total_balance) {
-          remaining = Number(parseFloat(infos[0].total_balance).toFixed(2));
-          limit = Math.max(provider.models[0]?.limit ?? 50, remaining || 10);
-          unit = infos[0].currency === 'USD' ? 'usd' : 'cny';
+        const infos = (
+          res.data as {
+            balance_infos?: {
+              currency?: string;
+              total_balance?: string;
+              granted_balance?: string;
+              topped_up_balance?: string;
+            }[];
+          }
+        ).balance_infos;
+        const picked = Array.isArray(infos)
+          ? infos.find((i) => i.currency === 'CNY') ?? infos[0]
+          : undefined;
+        if (picked && picked.total_balance !== undefined && String(picked.total_balance).trim() !== '') {
+          const parsedTotal = parseFloat(String(picked.total_balance));
+          if (Number.isFinite(parsedTotal)) {
+            remaining = Number(parsedTotal.toFixed(2));
+            limit = Math.max(provider.models[0]?.limit ?? 50, remaining || 10);
+            unit = picked.currency === 'USD' ? 'usd' : 'cny';
+            const sym = unit === 'usd' ? '$' : '¥';
+            const granted = parseFloat(String(picked.granted_balance ?? '0'));
+            const topped = parseFloat(String(picked.topped_up_balance ?? '0'));
+            detailRuleLabel =
+              Number.isFinite(granted) && granted > 0
+                ? `充值 ${sym}${topped.toFixed(2)} · 赠金 ${sym}${granted.toFixed(2)} · ${syncTimeLabel} 实时`
+                : `官方 API 实时余额 · ${syncTimeLabel} 更新`;
+          }
         }
       } else if (cfg.mode === 'moonshot') {
         const d = (res.data as { data?: { available_balance?: number } }).data;
@@ -734,7 +809,7 @@ class QuotaStore {
                 remaining,
                 limit: limit && limit > 0 ? limit : m.limit,
                 unit: unit ?? m.unit,
-                resetRuleLabel: `官方 API 实测 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 更新`,
+                resetRuleLabel: detailRuleLabel ?? `官方 API 实测 · ${syncTimeLabel} 更新`,
               }
             : m
         );

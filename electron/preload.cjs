@@ -51,6 +51,12 @@ contextBridge.exposeInMainWorld('islandBridge', {
     return () => ipcRenderer.removeListener('island:quota-feed-update', handler);
   },
 
+  onCodexSessionChanged(listener) {
+    const handler = () => listener();
+    ipcRenderer.on('island:codex-session-changed', handler);
+    return () => ipcRenderer.removeListener('island:codex-session-changed', handler);
+  },
+
   onWindowBlur(listener) {
     const handler = () => listener();
     ipcRenderer.on('island:window-blur', handler);

@@ -129,8 +129,58 @@ public static class LiquidWinHostApp {
   [DllImport("user32.dll")]
   private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
+  [StructLayout(LayoutKind.Sequential)]
+  public struct POINT {
+    public int X;
+    public int Y;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct WINDOWPLACEMENT {
+    public int length;
+    public int flags;
+    public int showCmd;
+    public POINT ptMinPosition;
+    public POINT ptMaxPosition;
+    public RECT rcNormalPosition;
+  }
+
+  // CRITICAL: dwmapi.h wraps DWM_THUMBNAIL_PROPERTIES in #include <pshpack1.h> (Pack = 1, 45 bytes!)
+  [StructLayout(LayoutKind.Sequential, Pack = 1)]
+  public struct DWM_THUMBNAIL_PROPERTIES {
+    public uint dwFlags;
+    public RECT rcDestination;
+    public RECT rcSource;
+    public byte opacity;
+    [MarshalAs(UnmanagedType.Bool)]
+    public bool fVisible;
+    [MarshalAs(UnmanagedType.Bool)]
+    public bool fSourceClientAreaOnly;
+  }
+
+  [DllImport("user32.dll")]
+  private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+
   [DllImport("dwmapi.dll")]
   private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+  [DllImport("dwmapi.dll")]
+  private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+  [DllImport("dwmapi.dll")]
+  private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+  [DllImport("dwmapi.dll")]
+  private static extern int DwmRegisterThumbnail(IntPtr hwndDestination, IntPtr hwndSource, out IntPtr phThumbnailId);
+
+  [DllImport("dwmapi.dll")]
+  private static extern int DwmUnregisterThumbnail(IntPtr hThumbnailId);
+
+  [DllImport("dwmapi.dll")]
+  private static extern int DwmUpdateThumbnailProperties(IntPtr hThumbnailId, ref DWM_THUMBNAIL_PROPERTIES ptnProperties);
+
+  [DllImport("dwmapi.dll")]
+  private static extern int DwmFlush();
 
   [DllImport("shell32.dll")]
   private static extern int SHQueryUserNotificationState(out int pquns);
@@ -327,6 +377,337 @@ public static class LiquidWinHostApp {
 
   private static bool StopMagFeed() {
     MagStopRequested = true;
+    return true;
+  }
+
+  // =========================================================================
+  // Apple-Style Top-Down Window Unfold & Upward Collapse Transition Engine
+  // Uses self-owned rounded-corner GPU DWM thumbnails + single-shot transition
+  // suppression (guaranteed try/finally restore). STRICTLY skips all anti-cheat
+  // and active game processes so League of Legends / Vanguard are NEVER touched!
+  // =========================================================================
+
+  private static int ActiveAnimToken = 0;
+
+  private static bool IsSafeToAnimateWindow(IntPtr h) {
+    if (h == IntPtr.Zero || !IsWindow(h)) return false;
+    try {
+      int quns = 0;
+      if (SHQueryUserNotificationState(out quns) == 0 && quns == 3) return false;
+      uint pid = 0;
+      GetWindowThreadProcessId(h, out pid);
+      if (pid <= 4) return false;
+      string procName = "";
+      try {
+        using (var p = Process.GetProcessById((int)pid)) {
+          procName = p.ProcessName ?? "";
+        }
+      } catch { return false; }
+      if (AntiCheatProtectedProcs.Contains(procName) || ActiveGameMatchProcs.Contains(procName)) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private static RECT GetWindowVisualRect(IntPtr h) {
+    RECT r = new RECT();
+    if (!IsIconic(h)) {
+      if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))) == 0 && r.Width > 20 && r.Height > 20) {
+        return r;
+      }
+      if (GetWindowRect(h, out r) && r.Width > 20 && r.Height > 20) {
+        return r;
+      }
+    }
+
+    // Window is minimized: compute its EXACT restored/maximized rect BEFORE restoring!
+    IntPtr mon = MonitorFromWindow(h, 2);
+    MONITORINFO mi = new MONITORINFO();
+    mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+    bool hasMon = GetMonitorInfo(mon, ref mi);
+    RECT work = hasMon ? mi.rcWork : new RECT { Left = 0, Top = 0, Right = 1920, Bottom = 1040 };
+
+    WINDOWPLACEMENT wp = new WINDOWPLACEMENT();
+    wp.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+    if (GetWindowPlacement(h, ref wp)) {
+      const int WPF_RESTORETOMAXIMIZED = 0x0002;
+      if ((wp.flags & WPF_RESTORETOMAXIMIZED) != 0 || wp.showCmd == 3) {
+        return work;
+      }
+      RECT norm = wp.rcNormalPosition;
+      int nw = norm.Right - norm.Left;
+      int nh = norm.Bottom - norm.Top;
+      if (nw > 40 && nh > 40) {
+        return new RECT {
+          Left = work.Left + norm.Left,
+          Top = work.Top + norm.Top,
+          Right = work.Left + norm.Right,
+          Bottom = work.Top + norm.Bottom,
+        };
+      }
+    }
+    return new RECT {
+      Left = work.Left + (work.Width - 1100) / 2,
+      Top = work.Top + 96,
+      Right = work.Left + (work.Width + 1100) / 2,
+      Bottom = work.Top + Math.Min(work.Height - 40, 820),
+    };
+  }
+
+  private static int LerpInt(int a, int b, double t) {
+    return (int)Math.Round(a + (b - a) * t);
+  }
+
+  private static void SetDwmTransitionsDisabled(IntPtr h, bool disabled) {
+    try {
+      int val = disabled ? 1 : 0;
+      DwmSetWindowAttribute(h, 3, ref val, sizeof(int)); // DWMWA_TRANSITIONS_FORCEDISABLED = 3
+    } catch { }
+  }
+
+  private static bool AnimateWindowTopDown(long hwndVal, bool isUnfold, int ox, int oy, int ow, int oh) {
+    IntPtr h = new IntPtr(hwndVal);
+    if (h == IntPtr.Zero || !IsWindow(h)) return false;
+
+    // Never touch anti-cheat or active game windows!
+    if (!IsSafeToAnimateWindow(h)) {
+      return WindowAction(hwndVal, isUnfold ? "focus" : "minimize");
+    }
+
+    // Already active foreground window? Nothing to unfold!
+    if (isUnfold && !IsIconic(h) && GetForegroundWindow() == h) {
+      return true;
+    }
+
+    RECT targetRect = GetWindowVisualRect(h);
+    if (targetRect.Width < 40 || targetRect.Height < 40) {
+      return WindowAction(hwndVal, isUnfold ? "focus" : "minimize");
+    }
+
+    // Default origin cleanly to top-center of target's monitor if caller didn't supply icon rect
+    if (ow <= 0 || oh <= 0) {
+      IntPtr mon = MonitorFromWindow(h, 2);
+      MONITORINFO mi = new MONITORINFO();
+      mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+      int monCenterX = GetMonitorInfo(mon, ref mi) ? (mi.rcMonitor.Left + mi.rcMonitor.Right) / 2 : 960;
+      int monTop = GetMonitorInfo(mon, ref mi) ? mi.rcMonitor.Top + 36 : 36;
+      ox = monCenterX - 36;
+      oy = monTop;
+      ow = 72;
+      oh = 48;
+    }
+
+    // Anchor pill-origin cleanly inside/beneath the clicked Top Dock icon
+    int pillW = Math.Max(76, ow + 20);
+    int pillH = Math.Max(50, oh + 8);
+    int pillX = ox + (ow - pillW) / 2;
+    int pillY = oy + Math.Max(4, oh / 4);
+    RECT originRect = new RECT { Left = pillX, Top = pillY, Right = pillX + pillW, Bottom = pillY + pillH };
+
+    int token = System.Threading.Interlocked.Increment(ref ActiveAnimToken);
+    var t = new System.Threading.Thread(() => {
+      IntPtr host = IntPtr.Zero;
+      IntPtr thumb = IntPtr.Zero;
+      try {
+        const int WS_POPUP = unchecked((int)0x80000000);
+        const int WS_VISIBLE = 0x10000000;
+        const int WS_EX_LAYERED = 0x00080000;
+        const int WS_EX_TRANSPARENT = 0x00000020;
+        const int WS_EX_TOPMOST = 0x00000008;
+        const int WS_EX_TOOLWINDOW = 0x00000080;
+        const int WS_EX_NOACTIVATE = 0x08000000;
+        const uint SWP_SHOWWINDOW = 0x0040;
+        const uint DWM_TNP_RECTDESTINATION = 0x00000001;
+        const uint DWM_TNP_OPACITY = 0x00000004;
+        const uint DWM_TNP_VISIBLE = 0x00000008;
+        const uint DWM_TNP_SOURCECLIENTAREAONLY = 0x00000010;
+
+        RECT startR = isUnfold ? originRect : targetRect;
+        RECT endR = isUnfold ? targetRect : originRect;
+
+        host = CreateWindowEx(
+          WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+          "STATIC", "", WS_POPUP | WS_VISIBLE,
+          startR.Left, startR.Top, Math.Max(32, startR.Width), Math.Max(32, startR.Height),
+          IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero
+        );
+        if (host == IntPtr.Zero) {
+          WindowAction(hwndVal, isUnfold ? "focus" : "minimize");
+          return;
+        }
+        SetLayeredWindowAttributes(host, 0, 255, 2);
+        int roundPref = 2; // DWMWCP_ROUND
+        DwmSetWindowAttribute(host, 33, ref roundPref, sizeof(int));
+
+        int hr = DwmRegisterThumbnail(host, h, out thumb);
+        if (hr != 0 || thumb == IntPtr.Zero) {
+          WindowAction(hwndVal, isUnfold ? "focus" : "minimize");
+          return;
+        }
+
+        // For minimize: paint 100% opaque thumbnail over real window FIRST, then silently minimize real window (0 bottom-taskbar zoom!)
+        if (!isUnfold) {
+          var initProps = new DWM_THUMBNAIL_PROPERTIES {
+            dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination = new RECT { Left = 0, Top = 0, Right = startR.Width, Bottom = startR.Height },
+            opacity = 255,
+            fVisible = true,
+            fSourceClientAreaOnly = false,
+          };
+          int hrInit = DwmUpdateThumbnailProperties(thumb, ref initProps);
+          if (hrInit != 0) {
+            WindowAction(hwndVal, "minimize");
+            return;
+          }
+          DwmFlush();
+          DwmFlush();
+
+          try {
+            SetDwmTransitionsDisabled(h, true);
+            ShowWindow(h, 6); // SW_MINIMIZE (keep DWM transitions disabled across 2 composition frames!)
+            DwmFlush();
+            DwmFlush();
+          } finally {
+            SetDwmTransitionsDisabled(h, false);
+          }
+        }
+
+        // Silky vsync-locked Apple top-down bloom / upward-tuck animation
+        double durMs = isUnfold ? 285.0 : 245.0;
+        var sw = Stopwatch.StartNew();
+        bool firstFrame = true;
+        while (ActiveAnimToken == token) {
+          double p = Math.Min(1.0, sw.Elapsed.TotalMilliseconds / durMs);
+          double ex, ey;
+          byte op;
+          if (isUnfold) {
+            // Apple top-down cascade: horizontal blooms smoothly, vertical drops gracefully from top icon!
+            ex = 1.0 - Math.Pow(1.0 - p, 3.0);
+            ey = 1.0 - Math.Pow(1.0 - p, 3.35);
+            op = (byte)Math.Min(255, Math.Max(48, (int)Math.Round(48 + 207 * Math.Min(1.0, p * 2.4))));
+          } else {
+            // Apple upward tuck: smoothly gathers and glides upward directly back into the top Dock icon!
+            double ease = p < 0.5 ? 4.0 * p * p * p : 1.0 - Math.Pow(-2.0 * p + 2.0, 3.0) / 2.0;
+            ex = ease;
+            ey = Math.Pow(ease, 0.92);
+            op = (byte)Math.Max(0, Math.Min(255, (int)Math.Round(255 * Math.Min(1.0, (1.0 - p) * 2.4))));
+          }
+
+          int cx = LerpInt(startR.Left, endR.Left, ex);
+          int cy = LerpInt(startR.Top, endR.Top, ey);
+          int cw = Math.Max(32, LerpInt(startR.Width, endR.Width, ex));
+          int ch = Math.Max(24, LerpInt(startR.Height, endR.Height, ey));
+
+          SetWindowPos(host, HWND_TOPMOST, cx, cy, cw, ch, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+          var props = new DWM_THUMBNAIL_PROPERTIES {
+            dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination = new RECT { Left = 0, Top = 0, Right = cw, Bottom = ch },
+            opacity = op,
+            fVisible = true,
+            fSourceClientAreaOnly = false,
+          };
+          int hrUpd = DwmUpdateThumbnailProperties(thumb, ref props);
+          if (firstFrame && hrUpd != 0) {
+            WindowAction(hwndVal, isUnfold ? "focus" : "minimize");
+            return;
+          }
+          firstFrame = false;
+          if (p >= 1.0) break;
+          DwmFlush();
+        }
+
+        // For unfold: silently restore & focus real window underneath our arrived thumbnail (0 bottom-up zoom!)
+        if (isUnfold) {
+          try {
+            SetDwmTransitionsDisabled(h, true);
+            WindowAction(hwndVal, "focus");
+            DwmFlush();
+            DwmFlush();
+          } finally {
+            SetDwmTransitionsDisabled(h, false);
+          }
+        }
+      } catch {
+        try { WindowAction(hwndVal, isUnfold ? "focus" : "minimize"); } catch { }
+      } finally {
+        if (thumb != IntPtr.Zero) { try { DwmUnregisterThumbnail(thumb); } catch { } }
+        if (host != IntPtr.Zero) { try { DestroyWindow(host); } catch { } }
+      }
+    });
+    t.IsBackground = true;
+    t.SetApartmentState(System.Threading.ApartmentState.STA);
+    t.Start();
+    return true;
+  }
+
+  private static HashSet<long> SnapshotVisibleHwnds(int excludePid) {
+    var set = new HashSet<long>();
+    int selfPid = Process.GetCurrentProcess().Id;
+    EnumWindows((h, lp) => {
+      if (!IsWindowVisible(h)) return true;
+      uint pid = 0;
+      GetWindowThreadProcessId(h, out pid);
+      if ((int)pid == excludePid || (int)pid == selfPid) return true;
+      if (GetWindowTextLength(h) > 0) set.Add(h.ToInt64());
+      return true;
+    }, IntPtr.Zero);
+    return set;
+  }
+
+  /// <summary>
+  /// Watches briefly (up to 1.8s) for a newly launched app's top-level window and unfolds it
+  /// smoothly downward from the clicked Top Dock icon! Strictly skips game/anti-cheat windows.
+  /// </summary>
+  private static bool WatchAndUnfoldNewWindow(int excludePid, int ox, int oy, int ow, int oh) {
+    var before = SnapshotVisibleHwnds(excludePid);
+    int selfPid = Process.GetCurrentProcess().Id;
+    var t = new System.Threading.Thread(() => {
+      try {
+        var sw = Stopwatch.StartNew();
+        IntPtr found = IntPtr.Zero;
+        while (sw.ElapsedMilliseconds < 1800 && found == IntPtr.Zero) {
+          System.Threading.Thread.Sleep(35);
+          EnumWindows((h, lp) => {
+            if (!IsWindowVisible(h) || IsIconic(h)) return true;
+            long id = h.ToInt64();
+            if (before.Contains(id)) return true;
+            int exStyle = GetWindowLong(h, -20);
+            if ((exStyle & 0x00000080) != 0) return true; // skip WS_EX_TOOLWINDOW
+            int cloaked = 0;
+            if (DwmGetWindowAttribute(h, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            if (GetWindowTextLength(h) <= 0) return true;
+            uint pid = 0;
+            GetWindowThreadProcessId(h, out pid);
+            if ((int)pid == excludePid || (int)pid == selfPid) return true;
+            RECT r;
+            if (!GetWindowRect(h, out r) || r.Width < 200 || r.Height < 140) return true;
+            if (!IsSafeToAnimateWindow(h)) return true;
+            found = h;
+            return false;
+          }, IntPtr.Zero);
+        }
+        if (found != IntPtr.Zero && IsWindow(found)) {
+          // Only unfold standard minimizable app windows (never touch splash screens or modal dialogs!)
+          int style = GetWindowLong(found, -16);
+          if ((style & 0x00020000) != 0) { // WS_MINIMIZEBOX
+            try {
+              SetDwmTransitionsDisabled(found, true);
+              ShowWindow(found, 6); // SW_MINIMIZE (instant, 0 native zoom)
+              DwmFlush();
+              DwmFlush();
+            } finally {
+              SetDwmTransitionsDisabled(found, false);
+            }
+            AnimateWindowTopDown(found.ToInt64(), true, ox, oy, ow, oh);
+          }
+        }
+      } catch { }
+    });
+    t.IsBackground = true;
+    t.Start();
     return true;
   }
 
@@ -1263,6 +1644,35 @@ public static class LiquidWinHostApp {
             break;
           case "focus":
             data = WindowAction(GetLong(req, "hwnd", 0), "focus");
+            break;
+          case "animate_focus":
+            data = AnimateWindowTopDown(
+              GetLong(req, "hwnd", 0),
+              true,
+              GetInt(req, "ox", 0),
+              GetInt(req, "oy", 0),
+              GetInt(req, "ow", 0),
+              GetInt(req, "oh", 0)
+            );
+            break;
+          case "animate_minimize":
+            data = AnimateWindowTopDown(
+              GetLong(req, "hwnd", 0),
+              false,
+              GetInt(req, "ox", 0),
+              GetInt(req, "oy", 0),
+              GetInt(req, "ow", 0),
+              GetInt(req, "oh", 0)
+            );
+            break;
+          case "animate_launch_watch":
+            data = WatchAndUnfoldNewWindow(
+              GetInt(req, "excludePid", 0),
+              GetInt(req, "ox", 0),
+              GetInt(req, "oy", 0),
+              GetInt(req, "ow", 0),
+              GetInt(req, "oh", 0)
+            );
             break;
           case "game_guard_state":
             data = GetGameGuardState(GetInt(req, "excludePid", 0));

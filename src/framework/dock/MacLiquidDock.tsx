@@ -221,6 +221,7 @@ export const TopIslandDockRow: React.FC<{
   ) => {
     e.preventDefault();
     e.stopPropagation();
+    const anchorEl = e.currentTarget;
     pluginCtx.openContextMenu({
       x: e.clientX,
       y: e.clientY,
@@ -234,7 +235,11 @@ export const TopIslandDockRow: React.FC<{
               : `切换至 ${app.name}`
             : `启动 ${app.name}`,
           icon: <ExternalLink size={13} color="#38bdf8" />,
-          onSelect: () => void pinnedAppsStore.activateOrLaunch(app, runningWindows),
+          onSelect: () => {
+            void pinnedAppsStore.activateOrLaunch(app, runningWindows, anchorEl).then(() => {
+              window.setTimeout(() => void desktopStore.pollAll(), 650);
+            });
+          },
         },
         ...(runningWin
           ? [
@@ -242,7 +247,11 @@ export const TopIslandDockRow: React.FC<{
                 id: 'dock-new-win',
                 label: '新开一个窗口',
                 icon: <Plus size={13} />,
-                onSelect: () => void pinnedAppsStore.launchAppDirect(app),
+                onSelect: () => {
+                  void pinnedAppsStore.launchAppDirect(app, anchorEl).then(() => {
+                    window.setTimeout(() => void desktopStore.pollAll(), 900);
+                  });
+                },
               },
             ]
           : []),
@@ -372,8 +381,9 @@ export const TopIslandDockRow: React.FC<{
               onHoverTip={onHoverTip}
               onClick={async (e) => {
                 e.stopPropagation();
+                const btnEl = e.currentTarget;
                 triggerBounce(app.id);
-                const outcome = await pinnedAppsStore.activateOrLaunch(app, runningWindows);
+                const outcome = await pinnedAppsStore.activateOrLaunch(app, runningWindows, btnEl);
                 if (outcome === 'failed') {
                   pluginCtx.pushToast({
                     title: `无法启动 ${app.name}`,
